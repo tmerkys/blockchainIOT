@@ -19,6 +19,12 @@ Who pays for what, and why it is not an accident:
     signs for it. It defaults to `DEVICE_PRIVATE_KEY` so M1's `.env` keeps
     working, but it is a different role and gets a different name.
   * The gateway pays gas for `settle()`, as before.
+  * `PAYOUT_ADDRESS` receives every payment (v3, F1). It is the merchant's
+    cold wallet, separate from the merchant's *signing* key, and `open()` only
+    accepts it with the merchant's EIP-712 consent over
+    OpenTerms(device, gateway, merchant, payout). That consent comes from
+    `MERCHANT_OPEN_CONSENT` (+ `MERCHANT_ADDRESS`) if the merchant signed it
+    elsewhere, otherwise it is signed here with `MERCHANT_PRIVATE_KEY`.
 
 Deployment goes through web3 rather than `forge create` so the whole setup is
 one command; the bytecode still comes from the Foundry artifact, so `forge
@@ -47,6 +53,7 @@ from web3.logs import DISCARD  # noqa: E402
 
 from scripts.e2e_m1 import ARTIFACT, ENV_FILE, load_env, require  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
+from shared.voucher import sign_open_terms  # noqa: E402
 
 DEPLOY_TIMEOUT_S = 120
 NONCE_RETRIES = 3
@@ -123,6 +130,42 @@ def deploy(w3: Web3, funder: Any, abi: list[dict[str, Any]], bytecode: str) -> A
     return w3.eth.contract(address=address, abi=abi)
 
 
+def merchant_consent(
+    env: dict[str, str],
+    *,
+    device: str,
+    gateway: str,
+    payout: str,
+    chain_id: int,
+    contract: str | None,
+) -> tuple[str, HexBytes | None]:
+    """(merchant address, consent signature) for `open()`.
+
+    Pre-signed consent (`MERCHANT_OPEN_CONSENT` + `MERCHANT_ADDRESS`) wins, so the
+    merchant key need not be on this machine at all. Otherwise it is signed with
+    `MERCHANT_PRIVATE_KEY`. With no contract yet (fresh deploy pending) only the
+    address is resolved and the signature is None. The key is never printed.
+    """
+    pre = env.get("MERCHANT_OPEN_CONSENT", "").strip()
+    if pre:
+        if contract is None:
+            # The consent binds verifyingContract; it cannot predate the deploy.
+            raise SystemExit("MERCHANT_OPEN_CONSENT needs --contract (it is signed for one deployment)")
+        (address,) = require(env, "MERCHANT_ADDRESS")
+        return Web3.to_checksum_address(address), HexBytes(pre)
+    key = env.get("MERCHANT_PRIVATE_KEY", "").strip()
+    if not key:
+        raise SystemExit("need MERCHANT_OPEN_CONSENT + MERCHANT_ADDRESS, or MERCHANT_PRIVATE_KEY, to open a channel")
+    address = Account.from_key(key).address
+    if contract is None:
+        return address, None
+    consent = sign_open_terms(
+        key, device=device, gateway=gateway, payout=payout, chain_id=chain_id,
+        verifying_contract=contract,
+    )
+    return address, consent
+
+
 def open_channel(
     w3: Web3,
     contract: Any,
@@ -131,6 +174,8 @@ def open_channel(
     gateway: str,
     merchant: str,
     deposit: int,
+    payout: str,
+    consent: bytes,
 ) -> str:
     """Escrow the deposit for the Pi and return the channel id.
 
@@ -141,7 +186,7 @@ def open_channel(
     receipt = send(
         w3,
         funder,
-        contract.functions.open(device, gateway, merchant),
+        contract.functions.open(device, gateway, merchant, payout, bytes(consent)),
         "open()",
         value=deposit,
     )
@@ -149,7 +194,8 @@ def open_channel(
     if not events:
         raise SystemExit("open() mined but emitted no ChannelOpened — wrong ABI?")
     args = events[0]["args"]
-    print(f"  channel {args['channel']}  deposit {w3.from_wei(args['deposit'], 'ether')} ETH")
+    print(f"  channel {args['channel']}  deposit {w3.from_wei(args['deposit'], 'ether')} ETH"
+          f"  payout {args['payout']}")
     return args["channel"]
 
 
@@ -207,13 +253,13 @@ def main(argv: list[str] | None = None) -> int:
     env = load_env(args.env_file)
     (rpc_url,) = require(env, "RPC_URL")
     chain_id = int(env.get("CHAIN_ID", "31337"))
-    gateway_key, merchant_key = require(env, "GATEWAY_PRIVATE_KEY", "MERCHANT_PRIVATE_KEY")
+    (gateway_key,) = require(env, "GATEWAY_PRIVATE_KEY")
+    (payout,) = require(env, "PAYOUT_ADDRESS")
     # The device's own key is not a funder; see the module docstring.
     funder_key = env.get("FUNDER_PRIVATE_KEY") or require(env, "DEVICE_PRIVATE_KEY")[0]
 
     funder = Account.from_key(funder_key)
     gateway = Account.from_key(gateway_key)
-    merchant = Account.from_key(merchant_key)
 
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10}))
     if not w3.is_connected():
@@ -223,7 +269,16 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"chain id mismatch: .env says {chain_id}, the node says {observed}")
 
     device = w3.to_checksum_address(args.device_address)
-    if device in {funder.address, gateway.address, merchant.address}:
+    payout = w3.to_checksum_address(payout)
+    merchant_address, consent = merchant_consent(
+        env, device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
+        contract=args.contract,
+    )
+    if payout in {device, funder.address, gateway.address, merchant_address}:
+        # Not a contract rule (the merchant may consent to any payout). It is the
+        # experiment's: a payout equal to a signing key reproduces v2's exposure.
+        raise SystemExit(f"PAYOUT_ADDRESS {payout} is also a signer/funder; use the merchant's cold wallet")
+    if device in {funder.address, gateway.address, merchant_address}:
         # Not a contract rule — `settle()` would happily verify three signatures
         # from one key. It is the experiment's rule: a channel whose signers are
         # not three distinct parties cannot demonstrate H2 either way.
@@ -236,7 +291,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  device (Pi)  {device}   <- signs, never pays")
     print(f"  funder       {funder.address}   <- escrows the deposit")
     print(f"  gateway      {gateway.address}   <- pays gas")
-    print(f"  merchant     {merchant.address}   <- receives funds")
+    print(f"  merchant     {merchant_address}   <- signs, receives nothing")
+    print(f"  payout       {payout}   <- receives funds (merchant-consented)")
 
     abi, bytecode = load_artifact()
 
@@ -252,6 +308,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  reusing deployment at {address}")
     else:
         contract = deploy(w3, funder, abi, bytecode)
+        # The consent binds verifyingContract, so it can only be signed now.
+        merchant_address, consent = merchant_consent(
+            env, device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
+            contract=contract.address,
+        )
 
     print("\n=== 3. open the Pi's channel =====================================")
     channel = open_channel(
@@ -260,8 +321,10 @@ def main(argv: list[str] | None = None) -> int:
         funder,
         device,
         gateway.address,
-        merchant.address,
+        merchant_address,
         w3.to_wei(args.deposit_eth, "ether"),
+        payout,
+        consent,
     )
 
     print("\n=== 4. update the gateway's .env =================================")

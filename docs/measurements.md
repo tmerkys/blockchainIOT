@@ -1089,3 +1089,36 @@ Load key **407,761,798,615,875 wei** (spent 9.22e13 incl. 1.1e13 deposits; plan 
 
 ### Budget after
 Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
+
+## v3-F0 / F1 — gas, v2 vs v3 `payout`, Foundry isolated (local, 2026-11-30)
+- **Code: uncommitted working tree on branch `v3-security`** (base `216c3a2`); the author commits once
+  v3 works — replace this line with the commit hash then. forge 1.8.1. No chain, no RPC, no funds.
+- Method: `forge test --match-contract GasBaselineTest --isolate` (`contracts/test/GasBaseline.t.sol`),
+  one fixed lifecycle mirroring `experiments/costs.py` (gateway sends and funds; receiving account
+  pre-funded except `settle_first_newmerchant`). v2 = run on the results-v2 contract before F1 →
+  `contracts/snapshots/PaymentChannel.v2.json`; v3 = same test after F1 →
+  `contracts/snapshots/PaymentChannel.json`.
+- Method check (v2 run vs measured Base Sepolia, `experiments/costs.py` `MEASURED_BY_VERSION["v2"]`):
+  open_first 167,055 vs 167,067 (−12); open 149,955 vs 149,967 (−12); settle_first 111,453 vs
+  111,477 (−24); settle 77,277 vs 77,290 (−13); close_only 143,602 vs 143,590 (+12). Residuals are
+  signature calldata bytes, as in the v2 controls (≤ 61 gas).
+
+| call | v2 | v3 (F1) | Δ | Δ% |
+|---|---|---|---|---|
+| open_first | 167,055 | 195,439 | +28,384 | +16.99% |
+| open (later) | 149,955 | 178,339 | +28,384 | +18.93% |
+| settle_first | 111,453 | 112,121 | +668 | +0.60% |
+| **settle (later)** | **77,277** | **77,945** | **+668** | **+0.86%** |
+| settle_first_newmerchant | 136,465 | 137,133 | +668 | +0.49% |
+| close_only | 143,602 | 127,551 | −16,051 | −11.18% |
+| close_after_settles | 109,414 | 93,363 | −16,051 | −14.67% |
+
+- Why: `payout` shares a storage slot with `closed`. `open` pays for that slot going zero → non-zero
+  plus verifying the merchant's OpenTerms signature and the longer calldata. `settle` already
+  loads that slot for `!closed`, so it only pays the extra event word. `close` gets cheaper: v2's
+  `closed = true` was a zero → non-zero write to its own slot; in v3 the slot already holds
+  `payout`, so the write is non-zero → non-zero.
+- Spec E1 hypothesis "settle +~3%": measured +0.86% here (local). E1 still needs the on-chain check.
+- Local anvil integration (scratch script, throwaway chain): `m2_setup.py` deploy + open with
+  Python-signed consent → open gasUsed 195,451; a first settle to an empty payout account 137,169;
+  funds reached `payout`, merchant signing address unchanged, `Settled.payout` correct.

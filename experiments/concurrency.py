@@ -32,7 +32,9 @@ Subcommands (all take `--env-file`, default `.env.load`, gitignored):
 
 `.env.load` holds (KEY=value, like `.env`):
   RPC_URL, CHAIN_ID, PAYMENT_CHANNEL_ADDRESS   the deployed PaymentChannel
-  MERCHANT_ADDRESS                             the existing merchant (payee)
+  MERCHANT_ADDRESS                             the existing merchant (third signer)
+  PAYOUT_ADDRESS                               v3: receives the payments (merchant's wallet)
+  MERCHANT_PRIVATE_KEY                         v3, `setup` only: signs each channel's OpenTerms
   LOAD_GATEWAY_PRIVATE_KEY, LOAD_GATEWAY_ADDRESS   from `gateway-key`
   PRICE_WEI_PER_KWH                            1400000000000 (M4/M5 scaled price)
   CONFIRMATIONS=1, GATEWAY_RECEIPT_TIMEOUT_S=120 (optional)
@@ -313,7 +315,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from eth_account import Account
     from web3 import Web3
 
-    from scripts.m2_setup import deploy, load_artifact, open_channel
+    from scripts.m2_setup import deploy, load_artifact, merchant_consent, open_channel
 
     env = read_env(args.env_file)
     w3 = Web3(Web3.HTTPProvider(env["RPC_URL"], request_kwargs={"timeout": 15}))
@@ -322,6 +324,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
         raise SystemExit(f"node chain id {w3.eth.chain_id} != {chain_id}")
     gateway = Account.from_key(env["LOAD_GATEWAY_PRIVATE_KEY"])
     merchant = Web3.to_checksum_address(env["MERCHANT_ADDRESS"])
+    if not env.get("PAYOUT_ADDRESS"):
+        raise SystemExit(f"{args.env_file} has no PAYOUT_ADDRESS (v3: the merchant's receiving wallet)")
+    payout = Web3.to_checksum_address(env["PAYOUT_ADDRESS"])
     abi, bytecode = load_artifact()
 
     if args.deploy:
@@ -346,11 +351,21 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if chan and env.get(f"LOAD_DEVICE_{i}", "").lower() == device.lower() and not args.reopen:
             print(f"  dev{i}: reusing channel {chan}")
         else:
-            if device in (gateway.address, merchant):
-                raise SystemExit(f"dev{i} {device} is one of the other signers")
+            if device in (gateway.address, merchant, payout):
+                raise SystemExit(f"dev{i} {device} is one of the other signers or the payout")
             deposit = (args.deposit_wei if args.deposit_wei is not None
                        else math.ceil(planned.get(i, 0) * args.margin) * tick_wei(price))
-            chan = open_channel(w3, contract, gateway, device, gateway.address, merchant, deposit)
+            # One consent per device: OpenTerms names the device. Signed with the
+            # merchant key from this env file (never printed).
+            signer, consent = merchant_consent(
+                {k: v for k, v in env.items() if k != "MERCHANT_OPEN_CONSENT"},
+                device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
+                contract=contract.address,
+            )
+            if signer != merchant:
+                raise SystemExit("MERCHANT_PRIVATE_KEY does not belong to MERCHANT_ADDRESS")
+            chan = open_channel(w3, contract, gateway, device, gateway.address, merchant, deposit,
+                                payout, consent)
             update_env(args.env_file, {f"LOAD_DEVICE_{i}": device, f"LOAD_CHANNEL_{i}": chan})
         overlay = {
             "CHANNEL_ADDRESS": chan,

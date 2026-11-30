@@ -99,6 +99,8 @@ SETTLE_ABI: list[dict[str, Any]] = [
             {"name": "paid", "type": "uint256"},
             {"name": "nonce", "type": "uint256"},
             {"name": "closed", "type": "bool"},
+            # v3 (F1): appended, so indices 0-7 are unchanged.
+            {"name": "payout", "type": "address"},
         ],
     },
 ]
@@ -901,6 +903,7 @@ class Relayer:
                 paid,
                 nonce,
                 closed,
+                payout,
             ) = self._contract.functions.channels(address).call()
         except Exception as exc:
             raise RelayerNotReady(
@@ -920,6 +923,8 @@ class Relayer:
             "paid": paid,
             "nonce": nonce,
             "closed": closed,
+            # v3 (F1): where settlements are paid; `merchant` only signs.
+            "payout": payout,
             # What the device may still accumulate against. A voucher above this
             # reverts as "exceeds deposit", and the device cannot work that out
             # for itself without an RPC.

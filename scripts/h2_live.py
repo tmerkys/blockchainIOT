@@ -49,7 +49,7 @@ from web3.logs import DISCARD  # noqa: E402
 from gateway.relayer import Relayer, RelayerConfig  # noqa: E402
 from scripts.e2e_m1 import load_env, require  # noqa: E402
 from scripts.m2_setup import load_artifact, send  # noqa: E402
-from shared.voucher import Voucher  # noqa: E402
+from shared.voucher import Voucher, sign_open_terms  # noqa: E402
 
 FORCED_GAS = 300_000
 """Gas limit for the forced attack transaction. Hard-coded precisely because
@@ -141,10 +141,17 @@ def main(argv: list[str] | None = None) -> int:
         channel = w3.to_checksum_address(args.channel)
     else:
         deposit = w3.to_wei(args.deposit_eth, "ether")
+        payout = w3.to_checksum_address(require(env, "PAYOUT_ADDRESS")[0])
+        consent = sign_open_terms(
+            merchant_key, device=device_addr, gateway=gw.address, payout=payout,
+            chain_id=chain_id, verifying_contract=contract_addr,
+        )
         receipt = send(
             w3,
             gw,
-            contract.functions.open(device_addr, gw.address, Account.from_key(merchant_key).address),
+            contract.functions.open(
+                device_addr, gw.address, Account.from_key(merchant_key).address, payout, bytes(consent)
+            ),
             "open()",
             value=deposit,
         )
@@ -214,8 +221,10 @@ def main(argv: list[str] | None = None) -> int:
         print("  -> overriding the gas limit and submitting anyway.\n")
         estimate_blocked = True
 
-    merchant_addr = Account.from_key(merchant_key).address
-    merchant_before = w3.eth.get_balance(merchant_addr)
+    # v3: the account that would gain from a successful attack is the channel's
+    # payout (index 8), not the merchant's signing address.
+    payout_addr = ch_before[8]
+    payout_before = w3.eth.get_balance(payout_addr)
     contract_before = w3.eth.get_balance(contract_addr)
 
     tx = {
@@ -237,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     except ContractLogicError as exc:
         reason = str(exc)
 
-    merchant_after = w3.eth.get_balance(merchant_addr)
+    payout_after = w3.eth.get_balance(payout_addr)
     contract_after = w3.eth.get_balance(contract_addr)
     ch_after = contract.functions.channels(channel).call()
 
@@ -246,13 +255,13 @@ def main(argv: list[str] | None = None) -> int:
     record(
         "gateway forges the device signature and forces the tx on-chain",
         receipt["status"] == 0
-        and merchant_after == merchant_before
+        and payout_after == payout_before
         and ch_after[5] == ch_before[5],
-        f"status=0 (reverted) — {reason}; merchant balance unchanged, channel paid still "
+        f"status=0 (reverted) — {reason}; payout balance unchanged, channel paid still "
         f"{ch_after[5]:,} wei",
     )
     print(f"    escrow before/after   {contract_before:,} / {contract_after:,} wei")
-    print(f"    merchant before/after {merchant_before:,} / {merchant_after:,} wei")
+    print(f"    payout before/after   {payout_before:,} / {payout_after:,} wei")
     print(f"    attack cost the gateway {receipt['gasUsed'] * receipt.get('effectiveGasPrice', 0):,} "
           "wei in burnt gas, and bought nothing")
 

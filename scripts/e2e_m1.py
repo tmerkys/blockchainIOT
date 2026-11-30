@@ -10,7 +10,8 @@ gateway URL the agent points at has to change.
 
 What it does, in order:
 
-1.  Opens a channel on-chain: `PaymentChannel.open(device, gateway, merchant)`
+1.  Opens a channel on-chain: `PaymentChannel.open(device, gateway, merchant, payout,
+    merchantConsent)` (v3: payout + the merchant's EIP-712 consent)
     with a deposit. The channel id comes back in the `ChannelOpened` event, not
     from the return value - a transaction receipt carries logs, not returns.
 2.  Starts `uvicorn gateway.api:app` in a subprocess, with that channel's
@@ -59,7 +60,7 @@ from web3.logs import DISCARD  # noqa: E402
 from device.agent import AgentConfig, DeviceAgent  # noqa: E402
 from device.sensor import KwhMeter  # noqa: E402
 from device.transport.http_client import GatewayError, HttpTransport  # noqa: E402
-from shared.voucher import Voucher  # noqa: E402
+from shared.voucher import Voucher, sign_open_terms  # noqa: E402
 
 ENV_FILE = REPO_ROOT / ".env"
 ARTIFACT = REPO_ROOT / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json"
@@ -79,6 +80,8 @@ FALLBACK_ABI: list[dict[str, Any]] = [
             {"name": "device", "type": "address"},
             {"name": "gateway", "type": "address"},
             {"name": "merchant", "type": "address"},
+            {"name": "payout", "type": "address"},
+            {"name": "merchantConsent", "type": "bytes"},
         ],
         "outputs": [{"name": "channel", "type": "address"}],
     },
@@ -96,6 +99,7 @@ FALLBACK_ABI: list[dict[str, Any]] = [
             {"name": "paid", "type": "uint256"},
             {"name": "nonce", "type": "uint256"},
             {"name": "closed", "type": "bool"},
+            {"name": "payout", "type": "address"},
         ],
     },
     {
@@ -108,6 +112,7 @@ FALLBACK_ABI: list[dict[str, Any]] = [
             {"name": "gateway", "type": "address", "indexed": False},
             {"name": "merchant", "type": "address", "indexed": False},
             {"name": "deposit", "type": "uint256", "indexed": False},
+            {"name": "payout", "type": "address", "indexed": False},
         ],
     },
     {
@@ -120,6 +125,7 @@ FALLBACK_ABI: list[dict[str, Any]] = [
             {"name": "nonce", "type": "uint256", "indexed": False},
             {"name": "cumulativeAmount", "type": "uint256", "indexed": False},
             {"name": "delta", "type": "uint256", "indexed": False},
+            {"name": "payout", "type": "address", "indexed": False},
         ],
     },
 ]
@@ -208,11 +214,20 @@ def open_channel(
     contract: Any,
     device: Any,
     gateway: str,
-    merchant: str,
+    merchant: Any,
     deposit_wei: int,
+    payout: str,
 ) -> str:
-    """Escrow the deposit and return the new channel id."""
-    tx = contract.functions.open(device.address, gateway, merchant).build_transaction(
+    """Escrow the deposit and return the new channel id.
+
+    `merchant` is the merchant account: on M1's single machine it signs the
+    OpenTerms consent here. It is never printed.
+    """
+    consent = sign_open_terms(
+        merchant, device=device.address, gateway=gateway, payout=payout,
+        chain_id=w3.eth.chain_id, verifying_contract=contract.address,
+    )
+    tx = contract.functions.open(device.address, gateway, merchant.address, payout, bytes(consent)).build_transaction(
         {
             "from": device.address,
             "value": deposit_wei,
@@ -365,7 +380,7 @@ def report(
     print(f"  serviceRef       {service_ref}")
     print(f"  nonce            {args['nonce']}")
     print(f"  cumulativeAmount {args['cumulativeAmount']:,} wei")
-    print(f"  delta            {args['delta']:,} wei  (released to the merchant)")
+    print(f"  delta            {args['delta']:,} wei  (released to payout {args['payout']})")
 
     # The service fact the device hashed, checked against what the chain saw.
     expected = HexBytes(signed.voucher.serviceRef).to_0x_hex()
@@ -397,6 +412,9 @@ def main(argv: list[str] | None = None) -> int:
     device = Account.from_key(device_key)
     gateway = Account.from_key(gateway_key)
     merchant = Account.from_key(merchant_key)
+    # v3: funds go to PAYOUT_ADDRESS, not the merchant's signing address. M1 is a
+    # local anvil run, so a missing one falls back to a fresh throwaway address.
+    payout = env.get("PAYOUT_ADDRESS") or Account.create().address
 
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10}))
     payment_channel = w3.to_checksum_address(payment_channel)
@@ -411,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print("\n=== 2. open the channel ==========================================")
     deposit_wei = w3.to_wei(args.deposit_eth, "ether")
-    channel = open_channel(w3, contract, device, gateway.address, merchant.address, deposit_wei)
+    channel = open_channel(w3, contract, device, gateway.address, merchant, deposit_wei, payout)
 
     print("\n=== 3. start the gateway =========================================")
     proc = start_gateway(
@@ -479,13 +497,13 @@ def main(argv: list[str] | None = None) -> int:
         report(result, signed, transport.last_rtt_ns, contract, w3)
 
         on_chain = contract.functions.channels(channel).call()
-        merchant_balance = w3.from_wei(w3.eth.get_balance(merchant.address), "ether")
+        payout_balance = w3.from_wei(w3.eth.get_balance(payout), "ether")
         print(
             # Channel gained `funder` at index 3 in M4, shifting deposit/paid/nonce.
             f"\n  channel state: paid {on_chain[5]:,} wei, nonce {on_chain[6]}, "
             f"deposit {w3.from_wei(on_chain[4], 'ether')} ETH"
         )
-        print(f"  merchant balance now {merchant_balance} ETH")
+        print(f"  payout {payout} balance now {payout_balance} ETH")
         return 0
     finally:
         print("\n=== shutting the gateway down ====================================")

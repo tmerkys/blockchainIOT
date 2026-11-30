@@ -30,13 +30,13 @@ contract ReplayTest is ChannelTestBase {
 
         vm.prank(gateway);
         pc.settle(v, d, g, m);
-        assertEq(merchant.balance, 2 ether);
+        assertEq(payout.balance, 2 ether);
 
         vm.prank(gateway);
         vm.expectRevert("not monotonic");
         pc.settle(v, d, g, m);
 
-        assertEq(merchant.balance, 2 ether, "merchant was not paid twice");
+        assertEq(payout.balance, 2 ether, "payout was not paid twice");
         assertEq(_paid(), 2 ether);
     }
 
@@ -91,8 +91,7 @@ contract ReplayTest is ChannelTestBase {
     ///      for one names that one in its signed body, so pointing it at the other
     ///      breaks the signatures.
     function test_voucherFromAnotherChannelReverts() public {
-        vm.prank(funder);
-        address other = pc.open{value: DEPOSIT}(device, gateway, merchant);
+        address other = _openAs(pc, funder, DEPOSIT, device, gateway, merchant, payout, merchantPk);
 
         // Honestly signed — for `other`, not for `channelId`.
         Voucher memory forOther = _voucherFor(other, 1, 4 ether);
@@ -115,8 +114,7 @@ contract ReplayTest is ChannelTestBase {
     /// @dev Submitting it unmodified drains only the channel it was signed for,
     ///      which is the control showing the signatures themselves were valid.
     function test_theSameVoucherIsValidForItsOwnChannel() public {
-        vm.prank(funder);
-        address other = pc.open{value: DEPOSIT}(device, gateway, merchant);
+        address other = _openAs(pc, funder, DEPOSIT, device, gateway, merchant, payout, merchantPk);
 
         Voucher memory forOther = _voucherFor(other, 1, 4 ether);
         bytes memory d = _sign(devicePk, forOther);
@@ -126,7 +124,7 @@ contract ReplayTest is ChannelTestBase {
         vm.prank(gateway);
         pc.settle(forOther, d, g, m);
 
-        assertEq(merchant.balance, 4 ether);
+        assertEq(payout.balance, 4 ether);
         assertEq(_paid(), 0, "the other channel is untouched");
     }
 
@@ -164,7 +162,7 @@ contract ReplayTest is ChannelTestBase {
         vm.prank(gateway);
         pc.settle(v, d, g, m);
 
-        assertEq(merchant.balance, 1 ether);
+        assertEq(payout.balance, 1 ether);
     }
 
     /// @dev The other half of the domain: a second deployment on the same chain.
@@ -172,8 +170,7 @@ contract ReplayTest is ChannelTestBase {
     ///      voucher meant for one deployment cannot drain another.
     function test_voucherSignedForAnotherDeploymentReverts() public {
         PaymentChannel second = new PaymentChannel();
-        vm.prank(funder);
-        address otherChannel = second.open{value: DEPOSIT}(device, gateway, merchant);
+        address otherChannel = _openAs(second, funder, DEPOSIT, device, gateway, merchant, payout, merchantPk);
 
         Voucher memory v = _voucherFor(otherChannel, 1, 1 ether);
         (, string memory name, string memory version, uint256 chainId,,,) = pc.eip712Domain();
@@ -187,7 +184,7 @@ contract ReplayTest is ChannelTestBase {
         // It works there.
         vm.prank(gateway);
         second.settle(v, d, g, m);
-        assertEq(merchant.balance, 1 ether);
+        assertEq(payout.balance, 1 ether);
 
         // Re-aimed at this deployment, with the channel edited to one it knows,
         // it is worthless — the signature covers the other contract's domain.

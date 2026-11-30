@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {OpenHelper} from "./OpenHelper.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {PaymentChannel} from "../src/PaymentChannel.sol";
 import {Voucher} from "../src/VoucherLib.sol";
 
 /// @notice M1 happy path: a fully signed voucher settles, pays the merchant the
 ///         delta, and advances channel state. Abuse cases live in GatewayAbuse.t.sol.
-contract SettlementTest is Test {
+contract SettlementTest is OpenHelper {
     bytes32 private constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 private constant VOUCHER_TYPEHASH = keccak256(
@@ -26,18 +26,20 @@ contract SettlementTest is Test {
     uint256 internal gatewayPk;
     address internal merchant;
     uint256 internal merchantPk;
+    address internal payout;
 
     event Settled(
-        address indexed channel, bytes32 indexed serviceRef, uint256 nonce, uint256 cumulativeAmount, uint256 delta
+        address indexed channel, bytes32 indexed serviceRef, uint256 nonce, uint256 cumulativeAmount, uint256 delta, address payout
     );
 
     function setUp() public {
         (device, devicePk) = makeAddrAndKey("device");
         (gateway, gatewayPk) = makeAddrAndKey("gateway");
         (merchant, merchantPk) = makeAddrAndKey("merchant");
+        payout = makeAddr("payout");
 
         pc = new PaymentChannel();
-        channelId = pc.open{value: DEPOSIT}(device, gateway, merchant);
+        channelId = _openAs(pc, address(this), DEPOSIT, device, gateway, merchant, payout, merchantPk);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -78,22 +80,23 @@ contract SettlementTest is Test {
     }
 
     function _paid() internal view returns (uint256 paid) {
-        (,,,,, paid,,) = pc.channels(channelId);
+        (,,,,, paid,,,) = pc.channels(channelId);
     }
 
     function _nonce() internal view returns (uint256 nonce) {
-        (,,,,,, nonce,) = pc.channels(channelId);
+        (,,,,,, nonce,,) = pc.channels(channelId);
     }
 
     // ------------------------------------------------------------------ tests
 
     function test_openRegistersSignersAndDeposit() public view {
-        (address d, address g, address m, address f, uint256 deposit, uint256 paid, uint256 nonce, bool closed) =
+        (address d, address g, address m, address f, uint256 deposit, uint256 paid, uint256 nonce, bool closed, address p) =
             pc.channels(channelId);
 
         assertEq(d, device);
         assertEq(g, gateway);
         assertEq(m, merchant);
+        assertEq(p, payout);
         assertEq(deposit, DEPOSIT);
         assertEq(paid, 0);
         assertEq(nonce, 0);
@@ -113,12 +116,12 @@ contract SettlementTest is Test {
         assertEq(verifyingContract, address(pc));
     }
 
-    function test_settlePaysMerchant() public {
-        uint256 before = merchant.balance;
+    function test_settlePaysPayout() public {
+        uint256 before = payout.balance;
 
         _settle(_voucher(1, 1 ether));
 
-        assertEq(merchant.balance - before, 1 ether);
+        assertEq(payout.balance - before, 1 ether);
         assertEq(address(pc).balance, DEPOSIT - 1 ether);
     }
 
@@ -133,45 +136,45 @@ contract SettlementTest is Test {
         Voucher memory v = _voucher(1, 1.5 ether);
 
         vm.expectEmit(true, true, true, true, address(pc));
-        emit Settled(channelId, v.serviceRef, v.nonce, v.cumulativeAmount, 1.5 ether);
+        emit Settled(channelId, v.serviceRef, v.nonce, v.cumulativeAmount, 1.5 ether, payout);
 
         _settle(v);
     }
 
     function test_successiveVouchersPayOnlyTheDelta() public {
-        uint256 before = merchant.balance;
+        uint256 before = payout.balance;
 
         _settle(_voucher(1, 1 ether));
         _settle(_voucher(2, 2.5 ether));
 
-        assertEq(merchant.balance - before, 2.5 ether);
+        assertEq(payout.balance - before, 2.5 ether);
         assertEq(_paid(), 2.5 ether);
         assertEq(_nonce(), 2);
     }
 
     /// @dev The channel trick from CLAUDE.md: if voucher #7 is lost in transit,
-    ///      #8 supersedes it and the merchant is still made whole in one tx.
+    ///      #8 supersedes it and the payout is still made whole in one tx.
     function test_lostVoucherIsSupersededByTheNextOne() public {
-        uint256 before = merchant.balance;
+        uint256 before = payout.balance;
 
         _settle(_voucher(7, 0.7 ether)); // arrives
         // voucher #8 (0.8 ether) never reaches the gateway
         _settle(_voucher(9, 0.9 ether));
 
-        assertEq(merchant.balance - before, 0.9 ether);
+        assertEq(payout.balance - before, 0.9 ether);
         assertEq(_paid(), 0.9 ether);
         assertEq(_nonce(), 9);
     }
 
     /// @dev M4 in miniature: many off-chain ticks, one on-chain settlement.
     function test_manyTicksSettleAsOneTransaction() public {
-        uint256 before = merchant.balance;
+        uint256 before = payout.balance;
         uint256 tickValue = 0.001 ether;
         uint256 ticks = 200;
 
         _settle(_voucher(ticks, ticks * tickValue));
 
-        assertEq(merchant.balance - before, ticks * tickValue);
+        assertEq(payout.balance - before, ticks * tickValue);
         assertEq(_paid(), ticks * tickValue);
     }
 
@@ -185,11 +188,11 @@ contract SettlementTest is Test {
     }
 
     function test_settleDrainsFullDeposit() public {
-        uint256 before = merchant.balance;
+        uint256 before = payout.balance;
 
         _settle(_voucher(1, DEPOSIT));
 
-        assertEq(merchant.balance - before, DEPOSIT);
+        assertEq(payout.balance - before, DEPOSIT);
         assertEq(address(pc).balance, 0);
     }
 
@@ -197,11 +200,11 @@ contract SettlementTest is Test {
     ///      sender, are the authority. The gateway is just who pays the gas.
     function test_anySubmitterMayRelayAFullySignedVoucher() public {
         Voucher memory v = _voucher(1, 1 ether);
-        uint256 before = merchant.balance;
+        uint256 before = payout.balance;
 
         vm.prank(makeAddr("stranger"));
         pc.settle(v, _sign(devicePk, v), _sign(gatewayPk, v), _sign(merchantPk, v));
 
-        assertEq(merchant.balance - before, 1 ether);
+        assertEq(payout.balance - before, 1 ether);
     }
 }

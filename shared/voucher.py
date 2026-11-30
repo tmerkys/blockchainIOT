@@ -114,3 +114,87 @@ class Voucher(BaseModel):
                 "deadline": self.deadline,
             },
         }
+
+
+# --- OpenTerms: the merchant's consent to a channel (v3, F1) -----------------
+#
+# Mirrors `OPEN_TERMS_TYPEHASH` in contracts/src/VoucherLib.sol:
+#
+#     OpenTerms(address device,address gateway,address merchant,address payout)
+#
+# Same domain as vouchers, so chainId and verifyingContract are bound the same
+# way. `PaymentChannel.open()` recovers this signature and requires it to be the
+# merchant's: a funder cannot name its own address as `payout`.
+
+OPEN_TERMS_TYPES: dict[str, list[dict[str, str]]] = {
+    "EIP712Domain": VOUCHER_TYPES["EIP712Domain"],
+    "OpenTerms": [
+        {"name": "device", "type": "address"},
+        {"name": "gateway", "type": "address"},
+        {"name": "merchant", "type": "address"},
+        {"name": "payout", "type": "address"},
+    ],
+}
+
+ZERO_ADDRESS = "0x" + "00" * 20
+
+
+def open_terms_typed_data(
+    *,
+    device: str,
+    gateway: str,
+    merchant: str,
+    payout: str,
+    chain_id: int,
+    verifying_contract: str,
+) -> dict[str, Any]:
+    """EIP-712 typed data for `open()`'s merchant consent."""
+    parties = {"device": device, "gateway": gateway, "merchant": merchant, "payout": payout}
+    for name, addr in parties.items():
+        if not is_address(addr):
+            raise ValueError(f"{name} is not a valid address: {addr!r}")
+    if to_checksum_address(payout) == to_checksum_address(ZERO_ADDRESS):
+        raise ValueError("payout must not be the zero address")
+    if not is_address(verifying_contract):
+        raise ValueError(f"verifying_contract is not a valid address: {verifying_contract!r}")
+
+    return {
+        "types": OPEN_TERMS_TYPES,
+        "primaryType": "OpenTerms",
+        "domain": {
+            "name": DOMAIN_NAME,
+            "version": DOMAIN_VERSION,
+            "chainId": chain_id,
+            "verifyingContract": to_checksum_address(verifying_contract),
+        },
+        "message": {k: to_checksum_address(v) for k, v in parties.items()},
+    }
+
+
+def sign_open_terms(
+    merchant_key: Any,
+    *,
+    device: str,
+    gateway: str,
+    payout: str,
+    chain_id: int,
+    verifying_contract: str,
+) -> HexBytes:
+    """The merchant's 65-byte consent signature for `open()`.
+
+    `merchant_key` is a private key or an eth_account LocalAccount; the merchant
+    address in the terms is derived from it, so the signer and the named merchant
+    cannot disagree.
+    """
+    from eth_account import Account  # local: keep the module importable without it
+
+    account = merchant_key if hasattr(merchant_key, "sign_typed_data") else Account.from_key(merchant_key)
+    typed = open_terms_typed_data(
+        device=device,
+        gateway=gateway,
+        merchant=account.address,
+        payout=payout,
+        chain_id=chain_id,
+        verifying_contract=verifying_contract,
+    )
+    return HexBytes(account.sign_typed_data(full_message=typed).signature)

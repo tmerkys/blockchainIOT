@@ -1,0 +1,9 @@
+{
+  "close_after_settles": "93363",
+  "close_only": "127551",
+  "open_first": "195439",
+  "open_later": "178339",
+  "settle_first": "112121",
+  "settle_first_newmerchant": "137133",
+  "settle_later": "77945"
+}

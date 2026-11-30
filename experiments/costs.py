@@ -61,7 +61,7 @@ from eth_account.messages import encode_typed_data  # noqa: E402
 from eth_utils import keccak, to_checksum_address  # noqa: E402
 from web3 import Web3  # noqa: E402
 
-from shared.voucher import Voucher  # noqa: E402
+from shared.voucher import Voucher, sign_open_terms  # noqa: E402
 
 ARTIFACT = REPO_ROOT / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json"
 OUT_DIR = REPO_ROOT / "experiments" / "analysis"
@@ -84,12 +84,23 @@ BLOCK_TIME_S = {"eth-mainnet": 12, "base-mainnet": 2}
 #   close_only    close() as the channel's only settlement: M4's close
 #   settle_first_newmerchant  merchant account empty, so the payment creates it:
 #                 the M5 L1 first settle (the Sepolia merchant had never been paid)
-MEASURED = {
-    "base-sepolia": {"deploy": 2_037_870, "open_first": 167_067, "open": 149_967,
-                     "settle_first": 111_477, "settle": 77_290, "close_only": 143_590},
-    "eth-sepolia": {"deploy": 14_375_662, "open_first": 694_887,
-                    "settle_first_newmerchant": 467_793, "settle": 88_365},
+#
+# Keyed by contract version: the controls only validate a simulation of the same
+# bytecode. v2 = the results-v2 contract (payments to `merchant`). v3 = F1
+# (`payout` + merchant consent in open()); its controls come from the E1 real
+# transactions and stay empty until then, so a v3 run reports "no controls"
+# rather than a false MISMATCH against v2 numbers.
+MEASURED_BY_VERSION: dict[str, dict[str, dict[str, int]]] = {
+    "v2": {
+        "base-sepolia": {"deploy": 2_037_870, "open_first": 167_067, "open": 149_967,
+                         "settle_first": 111_477, "settle": 77_290, "close_only": 143_590},
+        "eth-sepolia": {"deploy": 14_375_662, "open_first": 694_887,
+                        "settle_first_newmerchant": 467_793, "settle": 88_365},
+    },
+    "v3": {},
 }
+# Kept for older imports; this is the v2 contract's controls.
+MEASURED = MEASURED_BY_VERSION["v2"]
 
 GAS_PRICE_ORACLE = "0x420000000000000000000000000000000000000F"
 TICKS_PER_CHANNEL = 200  # M4
@@ -122,6 +133,31 @@ def create_address(sender: str, nonce: int) -> str:
     return to_checksum_address(keccak(bytes([0xC0 + len(payload)]) + payload)[12:])
 
 
+def contract_version(abi: list) -> str:
+    """"v3" if `open()` takes the F1 payout + consent, else "v2"."""
+    for item in abi:
+        if item.get("type") == "function" and item.get("name") == "open":
+            return "v3" if len(item["inputs"]) == 5 else "v2"
+    raise ValueError("ABI has no open()")
+
+
+def measured_controls(abi: list) -> dict[str, dict[str, int]]:
+    return MEASURED_BY_VERSION[contract_version(abi)]
+
+
+def open_call_data(c: Any, chain_id: int, device: Any, gateway: Any, merchant: Any, payout: str) -> str:
+    """Calldata for `open()` in whichever version `c`'s ABI is.
+
+    v3 also needs the merchant's OpenTerms consent; `merchant` is a throwaway
+    account in every simulation, so it signs here.
+    """
+    if contract_version(c.abi) == "v2":
+        return c.encode_abi("open", args=[device.address, gateway.address, merchant.address])
+    consent = sign_open_terms(merchant, device=device.address, gateway=gateway.address, payout=payout,
+                              chain_id=chain_id, verifying_contract=c.address)
+    return c.encode_abi("open", args=[device.address, gateway.address, merchant.address, payout, bytes(consent)])
+
+
 def sign(account, voucher: Voucher, chain_id: int, contract: str) -> bytes:
     msg = encode_typed_data(full_message=voucher.to_typed_data(chain_id=chain_id, verifying_contract=contract))
     return bytes(Account.sign_message(msg, account.key).signature)
@@ -136,6 +172,8 @@ def lifecycle_calls(chain_id: int) -> tuple[list[dict], dict[str, str], dict]:
       C: open, settle_first_newmerchant         (merchant account never paid)
     A and B pay a merchant that already holds a balance, as on the real
     channels; C's merchant is empty, which is what the L1 control needs.
+    From v3 the account paid is `payout`, not the merchant: "merchant funded"
+    then means the payout account holds a balance. Labels keep their v2 names.
     """
     abi, bytecode = load_contract()
     w3 = Web3()
@@ -147,12 +185,14 @@ def lifecycle_calls(chain_id: int) -> tuple[list[dict], dict[str, str], dict]:
 
     def channel(index: int, open_label: str, steps: list[str], merchant_funded: bool) -> None:
         device, merchant = (Account.from_key(secrets.token_bytes(32)) for _ in range(2))
+        payout = Account.from_key(secrets.token_bytes(32)).address
+        receiver = merchant.address if contract_version(abi) == "v2" else payout
         if merchant_funded:
-            overrides[merchant.address] = {"balance": hex(10**18)}
+            overrides[receiver] = {"balance": hex(10**18)}
         ch = to_checksum_address(keccak(abi_encode(
             ["address"] * 3 + ["uint256"], [device.address, gateway.address, merchant.address, index]))[12:])
         calls.append({"from": gateway.address, "to": contract_addr, "value": hex(DEPOSIT), "label": open_label,
-                      "data": c.encode_abi("open", args=[device.address, gateway.address, merchant.address])})
+                      "data": open_call_data(c, chain_id, device, gateway, merchant, payout)})
         for n, label in enumerate(steps, 1):
             v = Voucher(channel=ch, nonce=n, cumulativeAmount=n * 39_000_000_000,
                         serviceRef=secrets.token_bytes(32), deadline=2**40)
@@ -277,9 +317,12 @@ def main(argv: list[str] | None = None) -> int:
     for name in CHAINS:
         gas[name] = simulate_gas(name)
         print(f"  {name:13} " + "  ".join(f"{k} {v:,}" for k, v in gas[name].items()))
-    print("  controls (simulated vs measured on real txs):")
+    controls = measured_controls(load_contract()[0])
+    print(f"  controls (simulated vs measured on real txs, contract {contract_version(load_contract()[0])}):")
+    if not controls:
+        print("    none yet for this contract version (v3: from the E1 real transactions)")
     ok = True
-    for name, meas in MEASURED.items():
+    for name, meas in controls.items():
         for k, v in meas.items():
             d = gas[name][k] - v
             flag = "ok" if abs(d) <= max(150, 0.002 * v) else "MISMATCH"

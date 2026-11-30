@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {OpenHelper} from "./OpenHelper.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {PaymentChannel} from "../src/PaymentChannel.sol";
 import {Voucher} from "../src/VoucherLib.sol";
@@ -19,7 +19,7 @@ import {Voucher} from "../src/VoucherLib.sol";
 ///         expectRevert armed beforehand latches onto that view call instead of
 ///         the state-changing one under test — which then reports "did not revert"
 ///         while the contract is behaving perfectly.
-abstract contract ChannelTestBase is Test {
+abstract contract ChannelTestBase is OpenHelper {
     bytes32 internal constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 internal constant VOUCHER_TYPEHASH = keccak256(
@@ -40,6 +40,7 @@ abstract contract ChannelTestBase is Test {
     address internal attacker;
     uint256 internal attackerPk;
     address internal funder;
+    address internal payout; // v3: receives funds; merchant only signs
 
     function setUp() public virtual {
         (device, devicePk) = makeAddrAndKey("device");
@@ -48,11 +49,11 @@ abstract contract ChannelTestBase is Test {
         (attacker, attackerPk) = makeAddrAndKey("attacker");
 
         funder = makeAddr("funder");
+        payout = makeAddr("payout");
         vm.deal(funder, 100 ether);
 
         pc = new PaymentChannel();
-        vm.prank(funder);
-        channelId = pc.open{value: DEPOSIT}(device, gateway, merchant);
+        channelId = _openAs(pc, funder, DEPOSIT, device, gateway, merchant, payout, merchantPk);
     }
 
     // ---------------------------------------------------------------- vouchers
@@ -137,10 +138,10 @@ abstract contract ChannelTestBase is Test {
     // -------------------------------------------------------------------- state
 
     function _paid() internal view returns (uint256 paid) {
-        (,,,,, paid,,) = pc.channels(channelId);
+        (,,,,, paid,,,) = pc.channels(channelId);
     }
 
     function _nonce() internal view returns (uint256 nonce) {
-        (,,,,,, nonce,) = pc.channels(channelId);
+        (,,,,,, nonce,,) = pc.channels(channelId);
     }
 }

@@ -96,14 +96,17 @@ def lifecycle(variant: str, chain_id: int) -> tuple[list[dict], dict, Any]:
     gateway, device, merchant = (Account.from_key(secrets.token_bytes(32)) for _ in range(3))
     addr = costs.create_address(gateway.address, 0)
     c = Web3().eth.contract(address=addr, abi=abi)
-    # Merchant already holds a balance, as on the real channels (see costs.py).
-    overrides = {gateway.address: {"balance": hex(10**20)}, merchant.address: {"balance": hex(10**18)}}
+    # The receiving account already holds a balance, as on the real channels (see
+    # costs.py). v3 pays `payout`; the single-sig baseline (v2 ABI) pays `merchant`.
+    payout = Account.from_key(secrets.token_bytes(32)).address
+    receiver = merchant.address if costs.contract_version(abi) == "v2" else payout
+    overrides = {gateway.address: {"balance": hex(10**20)}, receiver: {"balance": hex(10**18)}}
     ch = to_checksum_address(keccak(abi_encode(
         ["address"] * 3 + ["uint256"], [device.address, gateway.address, merchant.address, 0]))[12:])
     calls = [
         {"from": gateway.address, "data": bytecode, "label": "deploy"},
         {"from": gateway.address, "to": addr, "value": hex(costs.DEPOSIT), "label": "open",
-         "data": c.encode_abi("open", args=[device.address, gateway.address, merchant.address])},
+         "data": costs.open_call_data(c, chain_id, device, gateway, merchant, payout)},
     ]
     for n in range(1, LATER_SETTLES + 2):
         v = Voucher(channel=ch, nonce=n, cumulativeAmount=n * 39_000_000_000,
@@ -182,9 +185,11 @@ def onchain() -> dict[str, Any]:
                   + f"   settle calldata {s['calldata_bytes']} B")
 
     controls_ok = True
+    controls = costs.measured_controls(load("3of3")[0])
     print("  controls (3-of-3 simulated vs measured on real txs):")
-    for n, meas in (("base-sepolia", costs.MEASURED["base-sepolia"]["settle"]),
-                    ("eth-sepolia", costs.MEASURED["eth-sepolia"]["settle"])):
+    if not controls:
+        print("    none yet for this contract version (v3: from the E1 real transactions)")
+    for n, meas in ((n, controls[n]["settle"]) for n in ("base-sepolia", "eth-sepolia") if n in controls):
         sim = sims[(n, "3of3")]["gas"]["settle"]
         ok = abs(sim - meas) <= max(150, 0.002 * meas)
         controls_ok &= ok
