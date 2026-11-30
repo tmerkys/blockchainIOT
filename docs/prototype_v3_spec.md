@@ -161,6 +161,12 @@ For each profile: one local integration test (anvil) and one short session on Ba
 
 ### F7. Documentation and tag
 - Update `README`, `.env.example` (no merchant key on the device side), the replication guide (`docs/`), `docs/measurements.md` (new M entries).
+- Add a setup script (e.g. `scripts/setup_contracts_lib.sh`) that installs **forge-std 1.16.2** and
+  **OpenZeppelin 5.7.0** into `contracts/lib/`, so a fresh clone of `results-v3` builds without manual
+  steps. `contracts/lib/` is gitignored and not a submodule, so today neither results-v1 nor results-v2
+  builds from a clean clone (see `docs/measurements.md`, "Reproducibility check"). The script should pin
+  exact versions (tags/commits), and the replication guide should say to run it first; ideally it also
+  verifies the build reproduces the deployed runtime bytecode (immutables + metadata masked).
 - Tag `results-v3` after all experiments.
 
 ---

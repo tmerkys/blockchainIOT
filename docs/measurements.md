@@ -1145,3 +1145,37 @@ Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
   (`fig_decomposition`, `fig_device_terms`, `fig_latency`, same size) in `d9c2cdd`.
 - Gap: `contracts/lib/` is gitignored and not a submodule, so a clean clone of either tag does not
   build without installing forge-std 1.16.2 and OpenZeppelin 5.7.0 by hand.
+
+## Session v3-E1 — v3 gas on real transactions (Base Sepolia, 2026-11-30)
+- Commit **0ad7f39** (branch `v3-security`, `contracts/src` clean). `python experiments/e1_onchain.py --yes`,
+  RPC publicnode (`base-sepolia-rpc.publicnode.com`). Data:
+  `experiments/results/e1_base-sepolia_20261130T173514Z-300acc.csv`.
+- **v3 PaymentChannel (Base Sepolia):**
+  [`0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8`](https://sepolia.basescan.org/address/0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8)
+- Roles: gateway `0xc2084f9f57a0A8470b17054cC96FC0903c84B324` sends and funds (as `experiments/costs.py`);
+  merchant `0xc154F645c9f7308C5D5533Da97c97e615BA99C04` signs only; payout
+  `0xcE683189FBb20A065DdbFcebd66fB92a683413B2` (fresh, 0 wei before); device = throwaway key for this run.
+  Deposits 10 wei per channel, payments 1-3 wei; payout received 4 wei (expected 4).
+
+| label | tx | gasUsed | Foundry (`snapshots/PaymentChannel.json`) | Δ | v2 real Base Sepolia | Δ vs v2 | l1Fee (wei) |
+|---|---|---|---|---|---|---|---|
+| deploy | [0x18c8…ce98](https://sepolia.basescan.org/tx/0x18c8587e86434949c44c441320dd90b4d5a0d9affe6d2bc244e26a9d172ace98) | 2,290,527 | – | – | 2,037,870 | +252,657 | 26,885,773,214 |
+| open_first | [0x49c3…76f4](https://sepolia.basescan.org/tx/0x49c3b5c7bfd4cd299f7faf1a1ea8bb8f4016c50b7b79604cfa518dc04e5d76f4) | 195,968 | 195,920 | +48 | 167,067 | +28,901 | 1,294,964,117 |
+| settle_first_newmerchant | [0x3ea8…9aa7](https://sepolia.basescan.org/tx/0x3ea8d55aa332a153643126782cfcac08b868477898726b4c0cdd38f3e8689aa7) | 137,097 | 137,133 | −36 | – | – | 1,927,952,328 |
+| **settle** | [0x582b…b1a4](https://sepolia.basescan.org/tx/0x582bd2a0dea6ab103208e6baad0e2a07346de32937dc59262956975d0881b1a4) | **77,909** | 77,945 | −36 | **77,290** | **+619 (+0.80%)** | 1,913,674,399 |
+| close_after_settles | [0x43ef…ace9](https://sepolia.basescan.org/tx/0x43efc43fe09a56b3c226c74d5f048bcec6e937be11cfdf85ea22b6e507abace9) | 93,327 | 93,363 | −36 | – | – | 1,956,508,187 |
+| open | [0x3c16…3b52](https://sepolia.basescan.org/tx/0x3c169559ab253c25bd0ce01a85fc9eea6d8a4bc252e26297ceb61b597d043b52) | 178,868 | 178,820 | +48 | 149,967 | +28,901 | 1,294,964,117 |
+| close_only | [0xad59…a27](https://sepolia.basescan.org/tx/0xad59b8087931dae257f8ae21a2de2ec69c78a9be8f8f8ceebb82a8e99d337a27) | 127,515 | 127,551 | −36 | 143,590 | −16,075 (−11.2%) | 1,927,952,328 |
+
+- v2 real values: `experiments/costs.py` `MEASURED_BY_VERSION["v2"]["base-sepolia"]` (M4/M5 transactions).
+  Foundry differs from real by −36…+48 gas (calldata zero bytes: Foundry uses 1-3 ether amounts, E1 uses
+  1-3 wei), the same order as the v2 controls (≤ 61). These seven values are now
+  `MEASURED_BY_VERSION["v3"]["base-sepolia"]`.
+- Spec E1 hypothesis "settle +~3%": **not confirmed**; real +0.80%. Open +28,901 (+17.3% / +19.3%),
+  close_only −16,075. The deploy is +252,657 larger (bigger bytecode: consent verification,
+  OpenTerms hashing).
+- Effective gas price 6,000,000 wei (0.006 gwei) on every tx. Total spent by the gateway
+  **18,644,467,788,694 wei** (execution + L1 data fee + 4 wei net payments; deposits refunded except
+  the 4 wei paid). Gateway balance 315,468,394,101,016 → 296,823,926,312,322 wei.
+- Not yet done for E1: Ethereum Sepolia controls and the EUR table (`experiments/costs.py` rerun on mainnet
+  state with v3) belong to the E1 report step.

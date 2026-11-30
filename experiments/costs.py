@@ -88,8 +88,8 @@ BLOCK_TIME_S = {"eth-mainnet": 12, "base-mainnet": 2}
 # Keyed by contract version: the controls only validate a simulation of the same
 # bytecode. v2 = the results-v2 contract (payments to `merchant`). v3 = F1
 # (`payout` + merchant consent in open()); its controls come from the E1 real
-# transactions and stay empty until then, so a v3 run reports "no controls"
-# rather than a false MISMATCH against v2 numbers.
+# transactions (filled 2026-11-30); a version with no entry reports "no controls"
+# rather than a false MISMATCH against another version's numbers.
 MEASURED_BY_VERSION: dict[str, dict[str, dict[str, int]]] = {
     "v2": {
         "base-sepolia": {"deploy": 2_037_870, "open_first": 167_067, "open": 149_967,
@@ -97,7 +97,13 @@ MEASURED_BY_VERSION: dict[str, dict[str, dict[str, int]]] = {
         "eth-sepolia": {"deploy": 14_375_662, "open_first": 694_887,
                         "settle_first_newmerchant": 467_793, "settle": 88_365},
     },
-    "v3": {},
+    # v3 = F1 + consent deadline, commit 0ad7f39, E1 real txs on Base Sepolia 2026-11-30
+    # (experiments/results/e1_base-sepolia_20261130T173514Z-300acc.csv, contract 0xA389…6ad8).
+    "v3": {
+        "base-sepolia": {"deploy": 2_290_527, "open_first": 195_968, "open": 178_868,
+                         "settle_first_newmerchant": 137_097, "settle": 77_909,
+                         "close_after_settles": 93_327, "close_only": 127_515},
+    },
 }
 # Kept for older imports; this is the v2 contract's controls.
 MEASURED = MEASURED_BY_VERSION["v2"]
