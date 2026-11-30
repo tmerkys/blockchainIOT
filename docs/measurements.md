@@ -1091,8 +1091,9 @@ Load key **407,761,798,615,875 wei** (spent 9.22e13 incl. 1.1e13 deposits; plan 
 Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
 
 ## v3-F0 / F1 — gas, v2 vs v3 `payout`, Foundry isolated (local, 2026-11-30)
-- **Code: uncommitted working tree on branch `v3-security`** (base `216c3a2`); the author commits once
-  v3 works — replace this line with the commit hash then. forge 1.8.1. No chain, no RPC, no funds.
+- **Code:** F1 without consent deadline = commit `430f034` (its snapshot is in that commit). F1 with
+  the consent deadline (table below) = **uncommitted working tree on `v3-security`** on top of
+  `430f034` — replace with the commit hash once committed. forge 1.8.1, solc 0.8.36. No chain, no funds.
 - Method: `forge test --match-contract GasBaselineTest --isolate` (`contracts/test/GasBaseline.t.sol`),
   one fixed lifecycle mirroring `experiments/costs.py` (gateway sends and funds; receiving account
   pre-funded except `settle_first_newmerchant`). v2 = run on the results-v2 contract before F1 →
@@ -1103,22 +1104,44 @@ Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
   111,477 (−24); settle 77,277 vs 77,290 (−13); close_only 143,602 vs 143,590 (+12). Residuals are
   signature calldata bytes, as in the v2 controls (≤ 61 gas).
 
-| call | v2 | v3 (F1) | Δ | Δ% |
+| call | v2 | v3 (F1 + consent deadline) | Δ | Δ% |
 |---|---|---|---|---|
-| open_first | 167,055 | 195,439 | +28,384 | +16.99% |
-| open (later) | 149,955 | 178,339 | +28,384 | +18.93% |
+| open_first | 167,055 | 195,920 | +28,865 | +17.28% |
+| open (later) | 149,955 | 178,820 | +28,865 | +19.25% |
 | settle_first | 111,453 | 112,121 | +668 | +0.60% |
 | **settle (later)** | **77,277** | **77,945** | **+668** | **+0.86%** |
 | settle_first_newmerchant | 136,465 | 137,133 | +668 | +0.49% |
 | close_only | 143,602 | 127,551 | −16,051 | −11.18% |
 | close_after_settles | 109,414 | 93,363 | −16,051 | −14.67% |
 
+- The consent deadline (`uint64` in OpenTerms + an `open()` argument) costs **+481 gas on `open` only**
+  (F1 at `430f034`: open_first 195,439, open 178,339); settle and close are unchanged.
 - Why: `payout` shares a storage slot with `closed`. `open` pays for that slot going zero → non-zero
   plus verifying the merchant's OpenTerms signature and the longer calldata. `settle` already
   loads that slot for `!closed`, so it only pays the extra event word. `close` gets cheaper: v2's
   `closed = true` was a zero → non-zero write to its own slot; in v3 the slot already holds
   `payout`, so the write is non-zero → non-zero.
 - Spec E1 hypothesis "settle +~3%": measured +0.86% here (local). E1 still needs the on-chain check.
-- Local anvil integration (scratch script, throwaway chain): `m2_setup.py` deploy + open with
-  Python-signed consent → open gasUsed 195,451; a first settle to an empty payout account 137,169;
-  funds reached `payout`, merchant signing address unchanged, `Settled.payout` correct.
+- Local anvil integration (scratch script, throwaway chain): `m2_setup.py` deploy + open with a
+  Python-signed consent (with deadline) → open gasUsed 195,944; a first settle to an empty payout
+  account 137,145; funds reached `payout`, merchant signing address unchanged, `Settled.payout` correct.
+- E1 on-chain check: `experiments/e1_onchain.py` (7 txs, 10-wei deposits). Dry run on anvil only, so
+  far, within ±60 gas of the table (smaller amounts = more zero calldata bytes); its CSV was not kept.
+  **Base Sepolia run pending `PAYOUT_ADDRESS` in `.env`.**
+
+## Reproducibility check of the results-v1 / results-v2 tags (2026-11-30)
+- Tags: `results-v1` → `d334683` (2026-10-15), `results-v2` → `e0c98cc` (2026-10-16).
+- `git worktree add results-v2` + the local `contracts/lib` copy (forge-std 1.16.2, OpenZeppelin
+  5.7.0, installed 2026-08-30 with M0 `d91bdbc`): `forge build` ok, **`forge test` 55/55 passed**.
+- Deployed vs built runtime bytecode (read-only `eth_getCode`): Base Sepolia
+  `0xb746530c7e38aB163dE7238f70FE1e91c5E14bF9` and Ethereum Sepolia
+  `0xd0D2D1680c17F1F11d246A80fc1E034c3d067766` are byte-identical to the results-v2 build after masking
+  the 7 EIP-712 immutables, except the 32-byte CBOR metadata hash (same solc 0.8.36, same settings).
+  The metadata differs because forge writes one remapping with the absolute build path, which was
+  `D:/vu/magis` at deploy time and the worktree path in this check. The executable code is identical.
+- Every commit cited in this file for v1/v2 sessions is an ancestor of the matching tag. All
+  `experiments/results/*` and `experiments/analysis/*` CSV/JSON are byte-identical at HEAD to
+  the tags; the only changes since are three re-rendered PDFs
+  (`fig_decomposition`, `fig_device_terms`, `fig_latency`, same size) in `d9c2cdd`.
+- Gap: `contracts/lib/` is gitignored and not a submodule, so a clean clone of either tag does not
+  build without installing forge-std 1.16.2 and OpenZeppelin 5.7.0 by hand.

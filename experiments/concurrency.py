@@ -315,7 +315,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from eth_account import Account
     from web3 import Web3
 
-    from scripts.m2_setup import deploy, load_artifact, merchant_consent, open_channel
+    from scripts.m2_setup import consent_deadline, deploy, load_artifact, merchant_consent, open_channel
 
     env = read_env(args.env_file)
     w3 = Web3(Web3.HTTPProvider(env["RPC_URL"], request_kwargs={"timeout": 15}))
@@ -323,10 +323,10 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if w3.eth.chain_id != chain_id:
         raise SystemExit(f"node chain id {w3.eth.chain_id} != {chain_id}")
     gateway = Account.from_key(env["LOAD_GATEWAY_PRIVATE_KEY"])
-    merchant = Web3.to_checksum_address(env["MERCHANT_ADDRESS"])
-    if not env.get("PAYOUT_ADDRESS"):
-        raise SystemExit(f"{args.env_file} has no PAYOUT_ADDRESS (v3: the merchant's receiving wallet)")
-    payout = Web3.to_checksum_address(env["PAYOUT_ADDRESS"])
+    from shared.envcheck import env_address
+
+    merchant = env_address(env, "MERCHANT_ADDRESS")
+    payout = env_address(env, "PAYOUT_ADDRESS")  # v3: the merchant's receiving wallet
     abi, bytecode = load_artifact()
 
     if args.deploy:
@@ -335,7 +335,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         contract = deploy(w3, gateway, abi, bytecode)
         update_env(args.env_file, {"PAYMENT_CHANNEL_ADDRESS": contract.address})
         env["PAYMENT_CHANNEL_ADDRESS"] = contract.address
-    contract = w3.eth.contract(address=Web3.to_checksum_address(env["PAYMENT_CHANNEL_ADDRESS"]), abi=abi)
+    contract = w3.eth.contract(address=env_address(env, "PAYMENT_CHANNEL_ADDRESS"), abi=abi)
     if not w3.eth.get_code(contract.address):
         raise SystemExit(f"no contract at {contract.address}")
 
@@ -357,15 +357,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
                        else math.ceil(planned.get(i, 0) * args.margin) * tick_wei(price))
             # One consent per device: OpenTerms names the device. Signed with the
             # merchant key from this env file (never printed).
-            signer, consent = merchant_consent(
+            signer, consent, deadline = merchant_consent(
                 {k: v for k, v in env.items() if k != "MERCHANT_OPEN_CONSENT"},
                 device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
-                contract=contract.address,
+                contract=contract.address, deadline=consent_deadline(w3, 3600),
             )
             if signer != merchant:
                 raise SystemExit("MERCHANT_PRIVATE_KEY does not belong to MERCHANT_ADDRESS")
             chan = open_channel(w3, contract, gateway, device, gateway.address, merchant, deposit,
-                                payout, consent)
+                                payout, consent, deadline)
             update_env(args.env_file, {f"LOAD_DEVICE_{i}": device, f"LOAD_CHANNEL_{i}": chan})
         overlay = {
             "CHANNEL_ADDRESS": chan,

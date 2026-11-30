@@ -100,11 +100,11 @@ def test_open_terms_signature_recovers_to_merchant():
     merchant, device, gateway, payout = (Account.create() for _ in range(4))
     sig = sign_open_terms(
         merchant.key, device=device.address, gateway=gateway.address,
-        payout=payout.address, chain_id=84532, verifying_contract=_CONTRACT,
+        payout=payout.address, deadline=1_900_000_000, chain_id=84532, verifying_contract=_CONTRACT,
     )
     typed = open_terms_typed_data(
         device=device.address, gateway=gateway.address, merchant=merchant.address,
-        payout=payout.address, chain_id=84532, verifying_contract=_CONTRACT,
+        payout=payout.address, deadline=1_900_000_000, chain_id=84532, verifying_contract=_CONTRACT,
     )
     assert Account.recover_message(encode_typed_data(full_message=typed), signature=sig) == merchant.address
 
@@ -113,11 +113,11 @@ def test_open_terms_bind_the_payout():
     merchant, device, gateway, payout, other = (Account.create() for _ in range(5))
     sig = sign_open_terms(
         merchant.key, device=device.address, gateway=gateway.address,
-        payout=payout.address, chain_id=84532, verifying_contract=_CONTRACT,
+        payout=payout.address, deadline=1_900_000_000, chain_id=84532, verifying_contract=_CONTRACT,
     )
     swapped = open_terms_typed_data(
         device=device.address, gateway=gateway.address, merchant=merchant.address,
-        payout=other.address, chain_id=84532, verifying_contract=_CONTRACT,
+        payout=other.address, deadline=1_900_000_000, chain_id=84532, verifying_contract=_CONTRACT,
     )
     assert Account.recover_message(encode_typed_data(full_message=swapped), signature=sig) != merchant.address
 
@@ -127,5 +127,18 @@ def test_open_terms_reject_zero_payout():
         open_terms_typed_data(
             device=Account.create().address, gateway=Account.create().address,
             merchant=Account.create().address, payout="0x" + "00" * 20,
-            chain_id=1, verifying_contract=_CONTRACT,
+            deadline=1_900_000_000, chain_id=1, verifying_contract=_CONTRACT,
         )
+
+
+def test_open_terms_bind_the_deadline():
+    merchant, device, gateway, payout = (Account.create() for _ in range(4))
+    sig = sign_open_terms(
+        merchant.key, device=device.address, gateway=gateway.address,
+        payout=payout.address, deadline=1_900_000_000, chain_id=84532, verifying_contract=_CONTRACT,
+    )
+    later = open_terms_typed_data(
+        device=device.address, gateway=gateway.address, merchant=merchant.address,
+        payout=payout.address, deadline=1_900_000_001, chain_id=84532, verifying_contract=_CONTRACT,
+    )
+    assert Account.recover_message(encode_typed_data(full_message=later), signature=sig) != merchant.address

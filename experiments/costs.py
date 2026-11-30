@@ -137,7 +137,8 @@ def contract_version(abi: list) -> str:
     """"v3" if `open()` takes the F1 payout + consent, else "v2"."""
     for item in abi:
         if item.get("type") == "function" and item.get("name") == "open":
-            return "v3" if len(item["inputs"]) == 5 else "v2"
+            # v2: open(device, gateway, merchant); v3: + payout, consentDeadline, consent
+            return "v2" if len(item["inputs"]) == 3 else "v3"
     raise ValueError("ABI has no open()")
 
 
@@ -153,9 +154,11 @@ def open_call_data(c: Any, chain_id: int, device: Any, gateway: Any, merchant: A
     """
     if contract_version(c.abi) == "v2":
         return c.encode_abi("open", args=[device.address, gateway.address, merchant.address])
+    deadline = 2**40  # far future, as the simulated vouchers; same calldata width as a real one
     consent = sign_open_terms(merchant, device=device.address, gateway=gateway.address, payout=payout,
-                              chain_id=chain_id, verifying_contract=c.address)
-    return c.encode_abi("open", args=[device.address, gateway.address, merchant.address, payout, bytes(consent)])
+                              deadline=deadline, chain_id=chain_id, verifying_contract=c.address)
+    return c.encode_abi("open", args=[device.address, gateway.address, merchant.address, payout,
+                                      deadline, bytes(consent)])
 
 
 def sign(account, voucher: Voucher, chain_id: int, contract: str) -> bytes:

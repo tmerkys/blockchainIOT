@@ -22,9 +22,10 @@ Who pays for what, and why it is not an accident:
   * `PAYOUT_ADDRESS` receives every payment (v3, F1). It is the merchant's
     cold wallet, separate from the merchant's *signing* key, and `open()` only
     accepts it with the merchant's EIP-712 consent over
-    OpenTerms(device, gateway, merchant, payout). That consent comes from
-    `MERCHANT_OPEN_CONSENT` (+ `MERCHANT_ADDRESS`) if the merchant signed it
-    elsewhere, otherwise it is signed here with `MERCHANT_PRIVATE_KEY`.
+    OpenTerms(device, gateway, merchant, payout, deadline). That consent comes
+    from `MERCHANT_OPEN_CONSENT` (+ `MERCHANT_ADDRESS`, `MERCHANT_OPEN_CONSENT_DEADLINE`)
+    if the merchant signed it elsewhere, otherwise it is signed here with
+    `MERCHANT_PRIVATE_KEY`, valid for `--consent-ttl` seconds of chain time.
 
 Deployment goes through web3 rather than `forge create` so the whole setup is
 one command; the bytecode still comes from the Foundry artifact, so `forge
@@ -53,6 +54,7 @@ from web3.logs import DISCARD  # noqa: E402
 
 from scripts.e2e_m1 import ARTIFACT, ENV_FILE, load_env, require  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
+from shared.envcheck import env_address  # noqa: E402
 from shared.voucher import sign_open_terms  # noqa: E402
 
 DEPLOY_TIMEOUT_S = 120
@@ -138,32 +140,40 @@ def merchant_consent(
     payout: str,
     chain_id: int,
     contract: str | None,
-) -> tuple[str, HexBytes | None]:
-    """(merchant address, consent signature) for `open()`.
+    deadline: int,
+) -> tuple[str, HexBytes | None, int]:
+    """(merchant address, consent signature, consent deadline) for `open()`.
 
-    Pre-signed consent (`MERCHANT_OPEN_CONSENT` + `MERCHANT_ADDRESS`) wins, so the
-    merchant key need not be on this machine at all. Otherwise it is signed with
-    `MERCHANT_PRIVATE_KEY`. With no contract yet (fresh deploy pending) only the
-    address is resolved and the signature is None. The key is never printed.
+    Pre-signed consent (`MERCHANT_OPEN_CONSENT` + `MERCHANT_ADDRESS` +
+    `MERCHANT_OPEN_CONSENT_DEADLINE`) wins, so the merchant key need not be on
+    this machine at all; its own deadline is used and `deadline` is ignored.
+    Otherwise it is signed with `MERCHANT_PRIVATE_KEY`, expiring at `deadline`.
+    With no contract yet (fresh deploy pending) only the address is resolved and
+    the signature is None. The key is never printed.
     """
     pre = env.get("MERCHANT_OPEN_CONSENT", "").strip()
     if pre:
         if contract is None:
             # The consent binds verifyingContract; it cannot predate the deploy.
             raise SystemExit("MERCHANT_OPEN_CONSENT needs --contract (it is signed for one deployment)")
-        (address,) = require(env, "MERCHANT_ADDRESS")
-        return Web3.to_checksum_address(address), HexBytes(pre)
+        (pre_deadline,) = require(env, "MERCHANT_OPEN_CONSENT_DEADLINE")
+        return env_address(env, "MERCHANT_ADDRESS"), HexBytes(pre), int(pre_deadline)
     key = env.get("MERCHANT_PRIVATE_KEY", "").strip()
     if not key:
         raise SystemExit("need MERCHANT_OPEN_CONSENT + MERCHANT_ADDRESS, or MERCHANT_PRIVATE_KEY, to open a channel")
     address = Account.from_key(key).address
     if contract is None:
-        return address, None
+        return address, None, deadline
     consent = sign_open_terms(
-        key, device=device, gateway=gateway, payout=payout, chain_id=chain_id,
-        verifying_contract=contract,
+        key, device=device, gateway=gateway, payout=payout, deadline=deadline,
+        chain_id=chain_id, verifying_contract=contract,
     )
-    return address, consent
+    return address, consent, deadline
+
+
+def consent_deadline(w3: Web3, ttl_s: int) -> int:
+    """Chain time + ttl: the contract compares against block.timestamp, not this clock."""
+    return int(w3.eth.get_block("latest")["timestamp"]) + ttl_s
 
 
 def open_channel(
@@ -176,6 +186,7 @@ def open_channel(
     deposit: int,
     payout: str,
     consent: bytes,
+    consent_deadline: int,
 ) -> str:
     """Escrow the deposit for the Pi and return the channel id.
 
@@ -186,7 +197,7 @@ def open_channel(
     receipt = send(
         w3,
         funder,
-        contract.functions.open(device, gateway, merchant, payout, bytes(consent)),
+        contract.functions.open(device, gateway, merchant, payout, consent_deadline, bytes(consent)),
         "open()",
         value=deposit,
     )
@@ -238,6 +249,12 @@ def main(argv: list[str] | None = None) -> int:
         help="reuse an already-deployed PaymentChannel instead of deploying a new one",
     )
     parser.add_argument(
+        "--consent-ttl",
+        type=int,
+        default=3600,
+        help="seconds (chain time) the merchant's open() consent stays valid",
+    )
+    parser.add_argument(
         "--env-file",
         type=Path,
         default=ENV_FILE,
@@ -254,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     (rpc_url,) = require(env, "RPC_URL")
     chain_id = int(env.get("CHAIN_ID", "31337"))
     (gateway_key,) = require(env, "GATEWAY_PRIVATE_KEY")
-    (payout,) = require(env, "PAYOUT_ADDRESS")
+    payout = env_address(env, "PAYOUT_ADDRESS")
     # The device's own key is not a funder; see the module docstring.
     funder_key = env.get("FUNDER_PRIVATE_KEY") or require(env, "DEVICE_PRIVATE_KEY")[0]
 
@@ -269,10 +286,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"chain id mismatch: .env says {chain_id}, the node says {observed}")
 
     device = w3.to_checksum_address(args.device_address)
-    payout = w3.to_checksum_address(payout)
-    merchant_address, consent = merchant_consent(
+    merchant_address, consent, deadline = merchant_consent(
         env, device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
-        contract=args.contract,
+        contract=args.contract, deadline=consent_deadline(w3, args.consent_ttl),
     )
     if payout in {device, funder.address, gateway.address, merchant_address}:
         # Not a contract rule (the merchant may consent to any payout). It is the
@@ -309,9 +325,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         contract = deploy(w3, funder, abi, bytecode)
         # The consent binds verifyingContract, so it can only be signed now.
-        merchant_address, consent = merchant_consent(
+        merchant_address, consent, deadline = merchant_consent(
             env, device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
-            contract=contract.address,
+            contract=contract.address, deadline=consent_deadline(w3, args.consent_ttl),
         )
 
     print("\n=== 3. open the Pi's channel =====================================")
@@ -325,6 +341,7 @@ def main(argv: list[str] | None = None) -> int:
         w3.to_wei(args.deposit_eth, "ether"),
         payout,
         consent,
+        deadline,
     )
 
     print("\n=== 4. update the gateway's .env =================================")

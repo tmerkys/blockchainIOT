@@ -11,7 +11,7 @@ gateway URL the agent points at has to change.
 What it does, in order:
 
 1.  Opens a channel on-chain: `PaymentChannel.open(device, gateway, merchant, payout,
-    merchantConsent)` (v3: payout + the merchant's EIP-712 consent)
+    consentDeadline, merchantConsent)` (v3: payout + the merchant's EIP-712 consent)
     with a deposit. The channel id comes back in the `ChannelOpened` event, not
     from the return value - a transaction receipt carries logs, not returns.
 2.  Starts `uvicorn gateway.api:app` in a subprocess, with that channel's
@@ -60,6 +60,7 @@ from web3.logs import DISCARD  # noqa: E402
 from device.agent import AgentConfig, DeviceAgent  # noqa: E402
 from device.sensor import KwhMeter  # noqa: E402
 from device.transport.http_client import GatewayError, HttpTransport  # noqa: E402
+from shared.envcheck import env_address  # noqa: E402
 from shared.voucher import Voucher, sign_open_terms  # noqa: E402
 
 ENV_FILE = REPO_ROOT / ".env"
@@ -81,6 +82,7 @@ FALLBACK_ABI: list[dict[str, Any]] = [
             {"name": "gateway", "type": "address"},
             {"name": "merchant", "type": "address"},
             {"name": "payout", "type": "address"},
+            {"name": "consentDeadline", "type": "uint64"},
             {"name": "merchantConsent", "type": "bytes"},
         ],
         "outputs": [{"name": "channel", "type": "address"}],
@@ -223,11 +225,14 @@ def open_channel(
     `merchant` is the merchant account: on M1's single machine it signs the
     OpenTerms consent here. It is never printed.
     """
+    deadline = int(w3.eth.get_block("latest")["timestamp"]) + 3600  # chain time
     consent = sign_open_terms(
-        merchant, device=device.address, gateway=gateway, payout=payout,
+        merchant, device=device.address, gateway=gateway, payout=payout, deadline=deadline,
         chain_id=w3.eth.chain_id, verifying_contract=contract.address,
     )
-    tx = contract.functions.open(device.address, gateway, merchant.address, payout, bytes(consent)).build_transaction(
+    tx = contract.functions.open(
+        device.address, gateway, merchant.address, payout, deadline, bytes(consent)
+    ).build_transaction(
         {
             "from": device.address,
             "value": deposit_wei,
@@ -414,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     merchant = Account.from_key(merchant_key)
     # v3: funds go to PAYOUT_ADDRESS, not the merchant's signing address. M1 is a
     # local anvil run, so a missing one falls back to a fresh throwaway address.
-    payout = env.get("PAYOUT_ADDRESS") or Account.create().address
+    payout = env_address(env, "PAYOUT_ADDRESS") if env.get("PAYOUT_ADDRESS") else Account.create().address
 
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10}))
     payment_channel = w3.to_checksum_address(payment_channel)

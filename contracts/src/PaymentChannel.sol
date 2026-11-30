@@ -73,9 +73,12 @@ contract PaymentChannel is VoucherLib {
     ///         address for a new channel.
     /// @param  payout          Where every payment goes. Separate from `merchant` so a
     ///                         stolen merchant *signing* key cannot redirect funds (v3, F1).
+    /// @param  consentDeadline Last timestamp at which the consent may be used (inclusive,
+    ///                         like a voucher's deadline). An old consent cannot open
+    ///                         channels forever, e.g. after the merchant rotates its payout.
     /// @param  merchantConsent The merchant's EIP-712 signature over
-    ///                         `OpenTerms(device, gateway, merchant, payout)`. Without it a
-    ///                         funder could name its own address as `payout` and be paid
+    ///                         `OpenTerms(device, gateway, merchant, payout, deadline)`. Without
+    ///                         it a funder could name its own address as `payout` and be paid
     ///                         back its own deposit for service it received.
     /// @return channel The channel id, also emitted in `ChannelOpened`.
     function open(
@@ -83,13 +86,15 @@ contract PaymentChannel is VoucherLib {
         address gateway,
         address merchant,
         address payout,
+        uint64 consentDeadline,
         bytes calldata merchantConsent
     ) external payable returns (address channel) {
         require(device != address(0) && gateway != address(0) && merchant != address(0), "zero signer");
         require(payout != address(0), "zero payout");
         require(msg.value > 0, "empty deposit");
+        require(block.timestamp <= consentDeadline, "consent expired");
 
-        bytes32 terms = _hashTypedDataV4(_hashOpenTerms(device, gateway, merchant, payout));
+        bytes32 terms = _hashTypedDataV4(_hashOpenTerms(device, gateway, merchant, payout, consentDeadline));
         require(terms.recoverCalldata(merchantConsent) == merchant, "bad merchant consent");
 
         channel = address(uint160(uint256(keccak256(abi.encode(device, gateway, merchant, _channelIndex++)))));

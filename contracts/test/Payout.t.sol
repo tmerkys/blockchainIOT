@@ -78,7 +78,7 @@ contract PayoutTest is ChannelTestBase {
         bytes memory consent = _consent(pc, device, gateway, merchant, address(0), merchantPk);
         vm.prank(funder);
         vm.expectRevert(bytes("zero payout"));
-        pc.open{value: 1 ether}(device, gateway, merchant, address(0), consent);
+        pc.open{value: 1 ether}(device, gateway, merchant, address(0), _consentDeadline(), consent);
     }
 
     // ------------------------------------------------------- 4. merchant consent
@@ -88,7 +88,7 @@ contract PayoutTest is ChannelTestBase {
         vm.expectEmit(false, true, false, false, address(pc)); // channel id not known up front
         emit ChannelOpened(address(0), device, gateway, merchant, 1 ether, payout);
         vm.prank(funder);
-        address ch = pc.open{value: 1 ether}(device, gateway, merchant, payout, consent);
+        address ch = pc.open{value: 1 ether}(device, gateway, merchant, payout, _consentDeadline(), consent);
         assertEq(_payoutOf(ch), payout);
     }
 
@@ -98,7 +98,7 @@ contract PayoutTest is ChannelTestBase {
         bytes memory consent = _consent(pc, device, gateway, merchant, payout, merchantPk);
         vm.prank(funder);
         vm.expectRevert(bytes("bad merchant consent"));
-        pc.open{value: 1 ether}(device, gateway, merchant, funder, consent);
+        pc.open{value: 1 ether}(device, gateway, merchant, funder, _consentDeadline(), consent);
     }
 
     function test_consentSignedByNonMerchantReverts() public {
@@ -106,13 +106,13 @@ contract PayoutTest is ChannelTestBase {
         bytes memory consent = _consent(pc, device, gateway, merchant, attacker, attackerPk);
         vm.prank(funder);
         vm.expectRevert(bytes("bad merchant consent"));
-        pc.open{value: 1 ether}(device, gateway, merchant, attacker, consent);
+        pc.open{value: 1 ether}(device, gateway, merchant, attacker, _consentDeadline(), consent);
     }
 
     function test_emptyConsentReverts() public {
         vm.prank(funder);
         vm.expectRevert(); // OZ ECDSA: invalid signature length
-        pc.open{value: 1 ether}(device, gateway, merchant, payout, "");
+        pc.open{value: 1 ether}(device, gateway, merchant, payout, _consentDeadline(), "");
     }
 
     /// @dev Consent is bound to the participants too, not only the payout: terms
@@ -121,7 +121,7 @@ contract PayoutTest is ChannelTestBase {
         bytes memory consent = _consent(pc, device, gateway, merchant, payout, merchantPk);
         vm.prank(funder);
         vm.expectRevert(bytes("bad merchant consent"));
-        pc.open{value: 1 ether}(attacker, gateway, merchant, payout, consent);
+        pc.open{value: 1 ether}(attacker, gateway, merchant, payout, _consentDeadline(), consent);
     }
 
     /// @dev chainId and verifyingContract are bound via the EIP-712 domain.
@@ -137,13 +137,13 @@ contract PayoutTest is ChannelTestBase {
             )
         );
         bytes32 digest = MessageHashUtils.toTypedDataHash(
-            domain, keccak256(abi.encode(OPEN_TERMS_TYPEHASH, device, gateway, merchant, payout))
+            domain, keccak256(abi.encode(OPEN_TERMS_TYPEHASH, device, gateway, merchant, payout, _consentDeadline()))
         );
         bytes memory consent = _signDigest(merchantPk, digest);
 
         vm.prank(funder);
         vm.expectRevert(bytes("bad merchant consent"));
-        pc.open{value: 1 ether}(device, gateway, merchant, payout, consent);
+        pc.open{value: 1 ether}(device, gateway, merchant, payout, _consentDeadline(), consent);
     }
 
     function test_consentForAnotherDeploymentReverts() public {
@@ -151,7 +151,42 @@ contract PayoutTest is ChannelTestBase {
         bytes memory consent = _consent(other, device, gateway, merchant, payout, merchantPk);
         vm.prank(funder);
         vm.expectRevert(bytes("bad merchant consent"));
-        pc.open{value: 1 ether}(device, gateway, merchant, payout, consent);
+        pc.open{value: 1 ether}(device, gateway, merchant, payout, _consentDeadline(), consent);
+    }
+
+    // ------------------------------------------------------- 4b. consent expiry
+
+    /// @dev A consent past its deadline cannot open a channel, even with every
+    ///      other term exactly as the merchant signed it.
+    function test_expiredConsentReverts() public {
+        uint64 deadline = _consentDeadline();
+        bytes memory consent = _consent(pc, device, gateway, merchant, payout, deadline, merchantPk);
+        vm.warp(uint256(deadline) + 1);
+        vm.prank(funder);
+        vm.expectRevert(bytes("consent expired"));
+        pc.open{value: 1 ether}(device, gateway, merchant, payout, deadline, consent);
+    }
+
+    /// @dev Valid up to and including the deadline second (same rule as vouchers).
+    function test_consentValidAtExactDeadline() public {
+        uint64 deadline = _consentDeadline();
+        bytes memory consent = _consent(pc, device, gateway, merchant, payout, deadline, merchantPk);
+        vm.warp(deadline);
+        vm.prank(funder);
+        address ch = pc.open{value: 1 ether}(device, gateway, merchant, payout, deadline, consent);
+        assertEq(_payoutOf(ch), payout);
+    }
+
+    /// @dev The deadline is signed: a funder holding an expired consent cannot
+    ///      revive it by passing a later deadline.
+    function test_extendingTheDeadlineBreaksTheConsent() public {
+        uint64 deadline = _consentDeadline();
+        bytes memory consent = _consent(pc, device, gateway, merchant, payout, deadline, merchantPk);
+        vm.warp(uint256(deadline) + 1);
+        uint64 extended = uint64(block.timestamp + 1 days);
+        vm.prank(funder);
+        vm.expectRevert(bytes("bad merchant consent"));
+        pc.open{value: 1 ether}(device, gateway, merchant, payout, extended, consent);
     }
 
     // ------------------------------------------------------- 5. payout is immutable
@@ -165,7 +200,7 @@ contract PayoutTest is ChannelTestBase {
         for (uint256 i = 0; i < fns.length; i++) {
             bytes32 h = keccak256(bytes(fns[i]));
             bool known = h == keccak256("channels(address)") || h == keccak256("eip712Domain()")
-                || h == keccak256("open(address,address,address,address,bytes)")
+                || h == keccak256("open(address,address,address,address,uint64,bytes)")
                 || h == keccak256("settle((address,uint256,uint256,bytes32,uint64),bytes,bytes,bytes)")
                 || h == keccak256("close((address,uint256,uint256,bytes32,uint64),bytes,bytes,bytes)");
             assertTrue(known, fns[i]);
@@ -230,7 +265,7 @@ contract PayoutTest is ChannelTestBase {
         vm.deal(attacker, 1 ether);
         bytes memory consent = _consent(pc, device, gateway, merchant, attacker, merchantPk);
         vm.prank(attacker);
-        address ch = pc.open{value: 1 ether}(device, gateway, merchant, attacker, consent);
+        address ch = pc.open{value: 1 ether}(device, gateway, merchant, attacker, _consentDeadline(), consent);
 
         (,,, address f,,,,,) = pc.channels(ch);
         assertEq(f, attacker, "the thief is the funder of its own channel");

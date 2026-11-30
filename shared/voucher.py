@@ -120,11 +120,12 @@ class Voucher(BaseModel):
 #
 # Mirrors `OPEN_TERMS_TYPEHASH` in contracts/src/VoucherLib.sol:
 #
-#     OpenTerms(address device,address gateway,address merchant,address payout)
+#     OpenTerms(address device,address gateway,address merchant,address payout,uint64 deadline)
 #
 # Same domain as vouchers, so chainId and verifyingContract are bound the same
 # way. `PaymentChannel.open()` recovers this signature and requires it to be the
-# merchant's: a funder cannot name its own address as `payout`.
+# merchant's: a funder cannot name its own address as `payout`. `open()` also
+# rejects it after `deadline` (inclusive), so an old consent cannot be reused forever.
 
 OPEN_TERMS_TYPES: dict[str, list[dict[str, str]]] = {
     "EIP712Domain": VOUCHER_TYPES["EIP712Domain"],
@@ -133,6 +134,7 @@ OPEN_TERMS_TYPES: dict[str, list[dict[str, str]]] = {
         {"name": "gateway", "type": "address"},
         {"name": "merchant", "type": "address"},
         {"name": "payout", "type": "address"},
+        {"name": "deadline", "type": "uint64"},
     ],
 }
 
@@ -145,6 +147,7 @@ def open_terms_typed_data(
     gateway: str,
     merchant: str,
     payout: str,
+    deadline: int,
     chain_id: int,
     verifying_contract: str,
 ) -> dict[str, Any]:
@@ -157,6 +160,8 @@ def open_terms_typed_data(
         raise ValueError("payout must not be the zero address")
     if not is_address(verifying_contract):
         raise ValueError(f"verifying_contract is not a valid address: {verifying_contract!r}")
+    if not 0 <= deadline <= UINT64_MAX:
+        raise ValueError(f"deadline {deadline} out of uint64 range")
 
     return {
         "types": OPEN_TERMS_TYPES,
@@ -167,7 +172,7 @@ def open_terms_typed_data(
             "chainId": chain_id,
             "verifyingContract": to_checksum_address(verifying_contract),
         },
-        "message": {k: to_checksum_address(v) for k, v in parties.items()},
+        "message": {**{k: to_checksum_address(v) for k, v in parties.items()}, "deadline": deadline},
     }
 
 
@@ -177,6 +182,7 @@ def sign_open_terms(
     device: str,
     gateway: str,
     payout: str,
+    deadline: int,
     chain_id: int,
     verifying_contract: str,
 ) -> HexBytes:
@@ -194,6 +200,7 @@ def sign_open_terms(
         gateway=gateway,
         merchant=account.address,
         payout=payout,
+        deadline=deadline,
         chain_id=chain_id,
         verifying_contract=verifying_contract,
     )

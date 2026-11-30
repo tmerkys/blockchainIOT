@@ -15,7 +15,7 @@ Newest phase last.
 ## F1 — separate payout address
 
 1. **Consent design: the merchant's EIP-712 signature over
-   `OpenTerms(device, gateway, merchant, payout)`, checked in `open()`.** This is the spec's
+   `OpenTerms(device, gateway, merchant, payout, deadline)`, checked in `open()`.** This is the spec's
    recommended option. `chainId` and `verifyingContract` are not struct fields: they are bound
    by the EIP-712 domain separator, the same way as for vouchers, which is equivalent and
    standard. Tests: `test_consentFromAnotherChainReverts`, `test_consentForAnotherDeploymentReverts`.
@@ -26,9 +26,18 @@ Newest phase last.
    - *Alternative rejected:* the payout wallet itself signs the consent. Stronger against a
      stolen merchant key, but the "cold" wallet would then have to sign every channel opening,
      so it would not stay cold.
-2. **No nonce or deadline in OpenTerms.** Reusing a consent only opens another channel with
-   the same participants that pays the same `payout`, funded by whoever reuses it. That gains
-   the reuser nothing.
+2. **OpenTerms has a `deadline`; `open()` rejects it once `block.timestamp > deadline`**
+   (inclusive, the same rule as vouchers). *Revised 2026-11-30 at the author's request.* The first
+   F1 version had no deadline, reasoning that reuse only pays the consented `payout` and so gains
+   the reuser nothing. That missed payout rotation: if the merchant moves to a new payout because
+   the old wallet is lost or compromised, a consent without a deadline would let channels keep
+   opening to the old one forever. The deadline is part of the signed struct, so it cannot be
+   extended (`test_extendingTheDeadlineBreaksTheConsent`). There is still no nonce: within its
+   validity window a consent can open several channels, which is harmless for the reason above.
+   Cost: +481 gas on `open()` only (`docs/measurements.md`).
+   - Scripts sign with deadline = latest block timestamp + `--consent-ttl` (default 3600 s), in
+     chain time because the contract compares against `block.timestamp`. A pre-signed consent
+     carries its own `MERCHANT_OPEN_CONSENT_DEADLINE`.
 3. **`payout ≠ merchant` is not enforced on-chain.** The contract enforces only `payout ≠ 0`, as
    the spec asks. A merchant may consent to anything. The experiment scripts
    (`scripts/m2_setup.py`) refuse a payout equal to any signer or the funder, because that would
@@ -51,3 +60,30 @@ Newest phase last.
 8. **Not changed:** the `Voucher` struct and its typehash (spec B.3), the domain name/version
    (`MagisVoucher`/`1`; a new deployment address already separates v2 from v3 signatures), and
    `contracts/test/baseline/SingleSigChannel.sol`.
+
+## E1 — on-chain gas check (planned)
+
+- `experiments/e1_onchain.py`: deploy + 6 calls covering every v2 control in `experiments/costs.py`
+  (open_first, open, settle_first_newmerchant, settle, close_after_settles, close_only). Deposits are
+  10 wei and payments 1–3 wei, so the cost is gas only. The scenario is the same as `costs.py`
+  (gateway sends and funds). The device key is a throwaway in memory, since E1 measures gas, not the
+  Pi. Without `--yes` the script only does a preflight and cost estimate.
+- Its measured values become `MEASURED_BY_VERSION["v3"]` in `experiments/costs.py`, after which
+  the v3 `eth_simulateV1` mainnet numbers count as validated.
+
+## E2 — latency ablation: V0 must be re-measured (author's decision, 2026-11-30)
+
+- **V0 (legacy v2) is re-measured, not taken from results-v2.** It runs from a checkout of the
+  `results-v2` tag (`e0c98cc`) on the **same day and the same RPC node** as V1–V3, with the same
+  controlled conditions (WiFi powersave off, `performance` governor, chrony checked), n = 30.
+  The v2 contract is redeployed from that checkout for it. Its CSV gets its own prefix and is never
+  pooled with results-v2 data.
+- Why: the RPC node alone moved latency by about 120 ms in session v2-1 (Alchemy vs a same-day
+  publicnode control, K = 1; `docs/measurements.md`, sessions v2-1 and v2-4). That is larger than
+  the effect E2 is looking for (+20–40 ms predicted), so old data from another day or node would
+  confound the comparison.
+- Practical: the Pi must run the v2 device code for V0 and the v3 code for V1–V3. Order the runs
+  V0, V1, V2, V3, V0' (a short V0 repeat at the end) so any drift during the day shows up.
+- The worktree check (see `docs/measurements.md`, "Reproducibility check") showed the tag builds
+  only with `contracts/lib` copied in. The V0 checkout must use the same forge-std 1.16.2 /
+  OpenZeppelin 5.7.0.

@@ -17,14 +17,15 @@ struct Voucher {
 ///
 /// OpenTerms (v3, F1) is the merchant's consent to a channel's participants and payout
 /// address. chainId and verifyingContract are bound through the domain separator, exactly
-/// as for vouchers, so a consent cannot be replayed on another chain or deployment.
+/// as for vouchers, so a consent cannot be replayed on another chain or deployment; its
+/// `deadline` stops an old consent from opening channels indefinitely.
 abstract contract VoucherLib is EIP712 {
     bytes32 private constant VOUCHER_TYPEHASH = keccak256(
         "Voucher(address channel,uint256 nonce,uint256 cumulativeAmount,bytes32 serviceRef,uint64 deadline)"
     );
 
     bytes32 private constant OPEN_TERMS_TYPEHASH =
-        keccak256("OpenTerms(address device,address gateway,address merchant,address payout)");
+        keccak256("OpenTerms(address device,address gateway,address merchant,address payout,uint64 deadline)");
 
     constructor(string memory name, string memory version) EIP712(name, version) {}
 
@@ -34,11 +35,11 @@ abstract contract VoucherLib is EIP712 {
         );
     }
 
-    function _hashOpenTerms(address device, address gateway, address merchant, address payout)
+    function _hashOpenTerms(address device, address gateway, address merchant, address payout, uint64 deadline)
         internal
         pure
         returns (bytes32)
     {
-        return keccak256(abi.encode(OPEN_TERMS_TYPEHASH, device, gateway, merchant, payout));
+        return keccak256(abi.encode(OPEN_TERMS_TYPEHASH, device, gateway, merchant, payout, deadline));
     }
 }

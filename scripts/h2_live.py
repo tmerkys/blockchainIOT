@@ -44,6 +44,7 @@ from hexbytes import HexBytes  # noqa: E402
 from web3 import Web3  # noqa: E402
 from web3.exceptions import ContractLogicError  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
+from shared.envcheck import env_address  # noqa: E402
 from web3.logs import DISCARD  # noqa: E402
 
 from gateway.relayer import Relayer, RelayerConfig  # noqa: E402
@@ -134,23 +135,25 @@ def main(argv: list[str] | None = None) -> int:
 
     # The device key lives on the Pi and is not here. That is the point: this
     # script can hold every key the gateway holds and no more.
-    device_addr = w3.to_checksum_address(env["DEVICE_ADDRESS"])
+    device_addr = env_address(env, "DEVICE_ADDRESS")
     print(f"  device           {device_addr}  (key NOT held by this script)")
 
     if args.channel:
         channel = w3.to_checksum_address(args.channel)
     else:
         deposit = w3.to_wei(args.deposit_eth, "ether")
-        payout = w3.to_checksum_address(require(env, "PAYOUT_ADDRESS")[0])
+        payout = env_address(env, "PAYOUT_ADDRESS")
+        consent_deadline = int(w3.eth.get_block("latest")["timestamp"]) + 3600  # chain time
         consent = sign_open_terms(
             merchant_key, device=device_addr, gateway=gw.address, payout=payout,
-            chain_id=chain_id, verifying_contract=contract_addr,
+            deadline=consent_deadline, chain_id=chain_id, verifying_contract=contract_addr,
         )
         receipt = send(
             w3,
             gw,
             contract.functions.open(
-                device_addr, gw.address, Account.from_key(merchant_key).address, payout, bytes(consent)
+                device_addr, gw.address, Account.from_key(merchant_key).address, payout,
+                consent_deadline, bytes(consent),
             ),
             "open()",
             value=deposit,
