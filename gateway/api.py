@@ -33,6 +33,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from hexbytes import HexBytes  # noqa: E402
 from pydantic import BaseModel, Field, field_validator  # noqa: E402
 
+from gateway.policy import PolicyRejected  # noqa: E402
 from gateway.relayer import (  # noqa: E402
     Relayer,
     RelayerNotReady,
@@ -68,6 +69,25 @@ class VoucherRequest(BaseModel):
     # comparing them to t2+ is only valid if chrony has both boxes in sync.
     t0: float | None = Field(default=None, description="Pi: sensor event fires")
     t1: float | None = Field(default=None, description="Pi: voucher signed")
+
+    # --- v3 F2 ------------------------------------------------------------
+    profile: str | None = Field(
+        default=None, description="Service profile id the voucher was priced and hashed under."
+    )
+    service: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Plaintext service fields (sessionId, cumulativeUnits, timestamp, ...). The "
+            "gateway recomputes serviceRef and checks amount and rate from them."
+        ),
+    )
+    hold: bool = Field(
+        default=False,
+        description=(
+            "Channel mode: verify and policy-check this voucher and keep it as the "
+            "channel's latest, but send no transaction. The final voucher goes with close."
+        ),
+    )
 
     close: bool = Field(
         default=False,
@@ -151,6 +171,15 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
             content={"accepted": False, "submitted": False, "reason": reason},
         )
 
+    @app.exception_handler(PolicyRejected)
+    async def _policy(request: Request, exc: PolicyRejected) -> JSONResponse:
+        """v3 F2: signed but implausible. 422 with a machine-readable code; no tx."""
+        log.info("policy rejected voucher: %s", exc.reason)
+        return JSONResponse(
+            status_code=HTTP_UNPROCESSABLE,
+            content={"accepted": False, "submitted": False, "code": exc.code, "reason": exc.reason},
+        )
+
     @app.exception_handler(RelayerNotReady)
     async def _not_ready(request: Request, exc: RelayerNotReady) -> JSONResponse:
         """The gateway is misconfigured. Our problem, not the device's, so 503."""
@@ -182,6 +211,9 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
             t0=req.t0,
             t1=req.t1,
             t2=getattr(request.state, "t2", None),
+            service=req.service,
+            profile=req.profile,
+            hold=req.hold,
         )
         # Pairs with t2 to let the device estimate the clock offset between the
         # two machines (M2). Taken here, the last gateway-side instant that can
@@ -263,6 +295,9 @@ def _register_pipelined_voucher(app: FastAPI) -> None:
             t0=req.t0,
             t1=req.t1,
             t2=getattr(request.state, "t2", None),
+            service=req.service,
+            profile=req.profile,
+            hold=req.hold,
         )
         result.t6 = time.time()
         if result.failure and result.failure != FAIL_REVERTED:

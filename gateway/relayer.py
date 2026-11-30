@@ -34,6 +34,8 @@ from pydantic import BaseModel
 from web3 import Web3
 from web3.exceptions import ContractLogicError, TimeExhausted
 
+from gateway.policy import ServicePolicy
+from shared.profiles import DEFAULT_PROFILE, get_profile
 from shared.rpc import redact, rpc_host
 from shared.voucher import Voucher
 
@@ -197,6 +199,17 @@ class RelayerConfig:
     """Receipt wait in pipelining mode only (env `GATEWAY_RECEIPT_TIMEOUT_S`);
     the default path keeps the module constant."""
 
+    # --- v3 F2: service plausibility policy --------------------------------
+    policy: bool = False
+    """Check service plausibility (`gateway/policy.py`) before relaying. Off in a
+    bare `RelayerConfig()` so unit tests stay as they were; `from_env` turns it
+    ON unless `GATEWAY_POLICY=0` (the E5 ablation switch)."""
+
+    service_profile: str = DEFAULT_PROFILE
+    """The one profile this gateway serves (env `GATEWAY_SERVICE_PROFILE`). A
+    voucher naming another profile is rejected, so a device cannot pick a more
+    permissive one."""
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> RelayerConfig:
         env = os.environ if env is None else env
@@ -261,6 +274,8 @@ class RelayerConfig:
             ),
             pipeline=boolean("GATEWAY_PIPELINE", defaults.pipeline),
             receipt_timeout=number("GATEWAY_RECEIPT_TIMEOUT_S", defaults.receipt_timeout),
+            policy=boolean("GATEWAY_POLICY", True),
+            service_profile=env.get("GATEWAY_SERVICE_PROFILE", "").strip() or defaults.service_profile,
         )
 
 
@@ -277,6 +292,11 @@ class RelayResult(BaseModel):
     reason: str | None = None
     closed: bool = False
     """True when this transaction was `close()` rather than `settle()`."""
+    held: bool = False
+    """v3 F2: accepted on the hold path (channel mode): verified and policy-checked,
+    kept as the channel's latest voucher, no transaction."""
+    profile: str | None = None
+    """v3 F2: the service profile the gateway checked against (None: policy off)."""
 
     channel: str
     nonce: int
@@ -358,6 +378,37 @@ class Relayer:
         self._nonces: NonceManager | None = None
         self._channel_devices: dict[str, str] = {}
         self._pipeline_lock = threading.Lock()
+        # v3 F2: built once, so a bad profile fails at startup, not on a voucher.
+        self.policy: ServicePolicy | None = (
+            ServicePolicy(
+                get_profile(self.config.service_profile),
+                paid_of=lambda ch: int(self.channel_state(ch)["paid"]),
+            )
+            if self.config.policy
+            else None
+        )
+
+    def _admit(
+        self, voucher: Voucher, service: dict[str, Any] | None, profile: str | None, t2: float | None
+    ) -> str | None:
+        """Run the F2 policy (raises `PolicyRejected`); returns the profile id, or
+        None when the policy is off. Called only after the device signature
+        verified, so unsigned junk can neither spend an RPC nor touch state."""
+        if self.policy is None:
+            return None
+        self.policy.admit(voucher, service, profile, time.time() if t2 is None else t2)
+        return self.policy.profile.id
+
+    def _held(self, voucher: Voucher, device: str, profile: str | None, cls: type, **marks: Any) -> Any:
+        """Result for the hold path: no gateway signature, no calldata, no tx."""
+        return cls(
+            accepted=True, submitted=False, held=True, reason="held", profile=profile,
+            channel=voucher.channel, nonce=voucher.nonce,
+            cumulativeAmount=voucher.cumulativeAmount,
+            serviceRef=HexBytes(voucher.serviceRef).to_0x_hex(),
+            device=device, gateway=self.gateway_address, calldata="",
+            rpcHost=self.rpc_host, **marks,
+        )
 
     @property
     def rpc_host(self) -> str | None:
@@ -637,6 +688,9 @@ class Relayer:
         t0: float | None = None,
         t1: float | None = None,
         t2: float | None = None,
+        service: dict[str, Any] | None = None,
+        profile: str | None = None,
+        hold: bool = False,
     ) -> RelayResult:
         """Verify, co-sign, build, and (eventually) submit one voucher.
 
@@ -647,10 +701,16 @@ class Relayer:
         """
         if self.config.pipeline:  # exp/concurrency; off by default
             return self._relay_pipelined(
-                voucher, sig_device, sig_merchant, close=close, t0=t0, t1=t1, t2=t2
+                voucher, sig_device, sig_merchant, close=close, t0=t0, t1=t1, t2=t2,
+                service=service, profile=profile, hold=hold,
             )
+        if hold and close:
+            raise VoucherRejected("hold and close are mutually exclusive")
         self.check_deadline(voucher)
         device = self.verify_device(voucher, sig_device)
+        checked = self._admit(voucher, service, profile, t2)  # v3 F2
+        if hold:
+            return self._held(voucher, device, checked, RelayResult, t0=t0, t1=t1, t2=t2)
         merchant = self.verify_merchant(voucher, sig_merchant) if sig_merchant else None
         if merchant is None and self.config.submit:
             # settle() is 3-of-3. Sending without the third signature would buy
@@ -678,6 +738,7 @@ class Relayer:
             t1=t1,
             t2=t2,
             rpcHost=self.rpc_host,  # exp/rpc
+            profile=checked,
         )
         return self._submit(tx, result)
 
@@ -730,8 +791,13 @@ class Relayer:
         t0: float | None,
         t1: float | None,
         t2: float | None,
+        service: dict[str, Any] | None = None,
+        profile: str | None = None,
+        hold: bool = False,
     ) -> PipelinedResult:
         """`relay()` for pipelining mode: same checks, local nonce allocation."""
+        if hold and close:
+            raise VoucherRejected("hold and close are mutually exclusive")
         self.check_deadline(voucher)
         if self.config.device_address is not None:
             device = self.verify_device(voucher, sig_device)
@@ -739,6 +805,9 @@ class Relayer:
             device = self.recover(voucher, sig_device)
             if device != self._channel_device(voucher.channel):
                 raise VoucherRejected("bad device sig: signer is not the channel's device")
+        checked = self._admit(voucher, service, profile, t2)  # v3 F2
+        if hold:
+            return self._held(voucher, device, checked, PipelinedResult, t0=t0, t1=t1, t2=t2)
         merchant = self.verify_merchant(voucher, sig_merchant) if sig_merchant else None
         if merchant is None and self.config.submit:
             raise VoucherRejected("missing merchant signature: settle() is 3-of-3")
@@ -763,6 +832,7 @@ class Relayer:
             t1=t1,
             t2=t2,
             rpcHost=self.rpc_host,  # exp/rpc
+            profile=checked,
         )
         return self._submit_pipelined(tx, result)
 

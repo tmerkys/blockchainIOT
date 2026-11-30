@@ -66,8 +66,9 @@ DEPLOY_GAS_ESTIMATE = 2_300_000
 FIELDS = [
     "session", "label", "chain", "chainId", "rpcHost", "commit", "dirty", "contract", "channel",
     "txHash", "blockNumber", "status", "gasUsed", "effectiveGasPrice", "l1Fee", "l1GasUsed",
-    "l1GasPrice", "calldataBytes", "payout", "utc",
+    "l1GasPrice", "calldataBytes", "payout", "utc", "profile",
 ]
+PROFILE = "n/a"  # contract lifecycle only: no service, no gateway policy (F2-E column kept for uniformity)
 
 
 def git(*args: str) -> str:
@@ -157,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
                 "gasUsed": receipt["gasUsed"], "effectiveGasPrice": receipt.get("effectiveGasPrice"),
                 "l1Fee": receipt_int(receipt.get("l1Fee")), "l1GasUsed": receipt_int(receipt.get("l1GasUsed")),
                 "l1GasPrice": receipt_int(receipt.get("l1GasPrice")),
-                "calldataBytes": len(bytes(tx["input"])), "payout": payout,
+                "calldataBytes": len(bytes(tx["input"])), "payout": payout, "profile": PROFILE,
                 "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             })
             fh.flush()

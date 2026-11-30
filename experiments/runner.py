@@ -126,6 +126,8 @@ gateway's RPC **host only** — never the URL, which for a dedicated endpoint
 holds the API key. Filled from `/health` when a failed run got no reply."""
 RECORD_COLUMNS = RECORD_COLUMNS + RPC_RECORD_COLUMNS
 # --- end exp/rpc --------------------------------------------------------------
+RECORD_COLUMNS = RECORD_COLUMNS + ["profile"]
+"""v3 F2-E: service profile id per row; earlier CSVs lack it (= ev_charging, v2)."""
 
 
 def say(msg: str) -> None:

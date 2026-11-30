@@ -87,3 +87,61 @@ Newest phase last.
 - The worktree check (see `docs/measurements.md`, "Reproducibility check") showed the tag builds
   only with `contracts/lib` copied in. The V0 checkout must use the same forge-std 1.16.2 /
   OpenZeppelin 5.7.0.
+
+## F2 — service profile and plausibility check (ev_charging only)
+
+Approved by the author on 2026-11-30: A, C and E as proposed, B and D with changes. The four spec
+mismatches that made a proposal necessary: the simulator's ±5% jitter vs the spec's ≤ 0.0278 kWh per
+tick; whole-second `serviceRef` timestamps; channel mode sending only the last voucher; and no-gap
+load runs billing a nominal 2 s per tick.
+
+- **Profiles** live in `config/service_profiles.json`, loaded by `shared/profiles.py`. The device prices
+  and hashes from a profile and the gateway checks against the same file. There are two profiles:
+  `ev_charging` (default price 1.4e14 wei/kWh) and `ev_charging_scaled` (1.4e12, the load runs' price).
+- **A — limit derived, not hard-coded.** `max_units_per_second = power_kw × (1 + jitter) × 10⁶ / 3600`
+  from the profile's `simulator` block (ev_charging: 52.5 kW → 14,583.3 mWh/s), and
+  `slack_s = tick_seconds + timing_slack_s` (2 + 1 s). The first voucher already carries one tick of
+  energy that was delivered before the gateway could see anything, and the extra 1 s absorbs
+  whole-second timestamps and network jitter. Test: `test_ev_charging_limit_is_derived_from_the_simulator_jitter`.
+- **B — gateway clock, per channel (author's change).** Billed since the gateway first saw the channel
+  ≤ max rate × (min(device Δ, gateway Δ) + slack). Device Δ comes from the `serviceRef` timestamps and
+  gateway Δ from the gateway's own receive time t2, so a forged device clock cannot stretch the
+  allowance. The limit is per channel, so a new session per voucher does not reset it. Tests:
+  `test_forged_far_apart_timestamps_are_rejected`, `test_new_session_per_voucher_burst_is_rejected`
+  (both confirmed to fail when the rule is weakened).
+  - "Billed" is `cumulativeAmount − paid`, with `paid` read from the contract when the gateway first
+    sees the channel. That is one RPC per channel, never per voucher. Using the device's own baseline
+    would let a lying device hide billing in it.
+  - A session's baseline (`cumulativeAmount − price(units)`) must lie between that first-seen `paid`
+    and the last amount the gateway accepted, so a session cannot start ahead of the channel.
+  - **Known limit:** the allowance accrues while a channel sits idle. A channel first seen an hour ago
+    may bill up to an hour's worth at once. Bounding bursts after idle is what `max_amount_per_window`
+    is for (implemented and tested; null for ev_charging).
+  - Policy state is in gateway memory. A restart makes the check stricter (the next voucher counts as
+    the channel's first), so held, unsettled vouchers from before a restart will be rejected.
+- **C — hold path.** `POST /voucher` with `hold: true`: the gateway verifies the device signature, runs
+  the policy and keeps the voucher as the channel's latest, with no gateway signature and no
+  transaction. `device/run_channel.py` now holds every voucher by default (`--no-hold` restores v2). The
+  final `close` resends the last held voucher, which the policy treats as a resubmission. For E3, the v2
+  per-voucher baseline is signing only, because v2 sent nothing per tick.
+- **D — no-gap runs stay monotonic (author's change).** In v3 the meter (`clock="wall"`) bills the real
+  time since the previous tick. It accumulates the exact energy and floors it, so the rounding remainder
+  carries forward, and it bills at least 1 unit per tick. Profiles must price at ≥ 1 wei per unit
+  (checked when the profile loads), so every voucher raises `cumulativeAmount` by ≥ 1 wei. The v2
+  `nominal` mode is unchanged. Tests: `test_no_gap_run_never_stalls_cumulative_amount` (confirmed to
+  fail without the 1-unit floor) and `test_remainder_is_carried_not_lost_or_inflated`.
+  Consequence: in wall mode the energy per tick depends on timing, so a seed no longer fixes the
+  amounts exactly.
+- **E — profile id everywhere.** The device takes its price from `SERVICE_PROFILE`; a
+  `PRICE_WEI_PER_KWH` that disagrees is refused at startup instead of producing a CSV of
+  `amount_mismatch` rows. `profile` is a column in runner, concurrency and E1 CSVs (`n/a` for E1, which
+  has no service). The gateway accepts only its own `GATEWAY_SERVICE_PROFILE`, so a device cannot pick
+  a more permissive profile.
+- **Reason codes** (HTTP 422, no transaction): `serviceRef_mismatch`, `amount_mismatch`,
+  `implausible_rate`, `budget_exceeded` (the spec's four), plus `service_missing`,
+  `profile_mismatch` and `stale_nonce` (same nonce resent with different content), which the gateway
+  needs to keep its state consistent.
+- **Order of checks:** device signature first, then the policy. Unsigned requests therefore cannot
+  trigger the `paid` RPC or touch policy state, and a rejected voucher never changes state.
+- **E5 switch:** `GATEWAY_POLICY=0` turns the policy off (`from_env` default is on; a bare
+  `RelayerConfig()` keeps it off so the pre-F2 unit tests are unchanged).

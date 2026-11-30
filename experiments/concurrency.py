@@ -36,7 +36,9 @@ Subcommands (all take `--env-file`, default `.env.load`, gitignored):
   PAYOUT_ADDRESS                               v3: receives the payments (merchant's wallet)
   MERCHANT_PRIVATE_KEY                         v3, `setup` only: signs each channel's OpenTerms
   LOAD_GATEWAY_PRIVATE_KEY, LOAD_GATEWAY_ADDRESS   from `gateway-key`
-  PRICE_WEI_PER_KWH                            1400000000000 (M4/M5 scaled price)
+  SERVICE_PROFILE                              v3: default ev_charging_scaled (1.4e12 wei/kWh,
+                                               the M4/M5 scaled price); PRICE_WEI_PER_KWH, if
+                                               still present, must agree with it
   CONFIRMATIONS=1, GATEWAY_RECEIPT_TIMEOUT_S=120 (optional)
   LOAD_DEVICE_<i>, LOAD_CHANNEL_<i>            written by `setup`
 It must NOT contain GATEWAY_PRIVATE_KEY: `serve` maps the LOAD_ key onto it,
@@ -94,6 +96,8 @@ RECORD_COLUMNS = [
     "cpu_sign_ms", "cpu_countersign_ms", "cpu_device_ms",
     # exp/rpc additions to run_batch.build_record (runner.RPC_RECORD_COLUMNS)
     "rpcHost", "blockTimestamp", "headAtReceipt",
+    # v3 F2-E: service profile id per row (earlier CSVs lack it)
+    "profile",
     # device/run_load.py additions
     "device", "deviceAddress", "channel", "closed",
     "failure", "txNonce", "nonceEpoch", "inflight", "gapBehind", "nonceResyncs",
@@ -103,6 +107,22 @@ SESSION_COLUMNS = [
     "chain", "chainId", "contract", "gateway", "pipeline",
     "commit", "piCommit", "seed", "startedUtc", "wifiPowersave", "cpuGovernor",
 ]
+
+
+DEFAULT_LOAD_PROFILE = "ev_charging_scaled"
+
+
+def load_profile(env: dict[str, str]):
+    """v3 F2-E: the load runs' service profile (SERVICE_PROFILE in `.env.load`, default
+    the scaled-price ev_charging). A PRICE_WEI_PER_KWH left in the file must agree with
+    it, otherwise every device voucher would fail the gateway's amount check."""
+    from shared.profiles import get_profile
+
+    profile = get_profile(env.get("SERVICE_PROFILE") or DEFAULT_LOAD_PROFILE)
+    legacy = env.get("PRICE_WEI_PER_KWH", "").strip()
+    if legacy and int(legacy) != profile.price_wei:
+        raise SystemExit(f"PRICE_WEI_PER_KWH={legacy} disagrees with profile {profile.id} ({profile.price_wei})")
+    return profile
 
 
 def say(msg: str) -> None:
@@ -262,7 +282,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         raise SystemExit(f"{args.env_file} is missing {missing}")
 
     # Only what the relayer reads, nothing inherited that could retarget it.
-    for k in ("GATEWAY_PRIVATE_KEY", "DEVICE_ADDRESS", "GATEWAY_PIPELINE", "GATEWAY_SUBMIT"):
+    for k in ("GATEWAY_PRIVATE_KEY", "DEVICE_ADDRESS", "GATEWAY_PIPELINE", "GATEWAY_SUBMIT",
+              "GATEWAY_SERVICE_PROFILE", "GATEWAY_POLICY"):
         os.environ.pop(k, None)
     os.environ.update({
         "RPC_URL": env["RPC_URL"],
@@ -273,8 +294,10 @@ def cmd_serve(args: argparse.Namespace) -> int:
         "GATEWAY_SUBMIT": "1",
         "GATEWAY_PIPELINE": "0" if args.no_pipeline else "1",
         "CONFIRMATIONS": env.get("CONFIRMATIONS", "1"),
+        # v3 F2: the gateway checks the same profile the devices price with.
+        "GATEWAY_SERVICE_PROFILE": load_profile(env).id,
     })
-    for opt in ("GATEWAY_RECEIPT_TIMEOUT_S", "RPC_TIMEOUT_S"):
+    for opt in ("GATEWAY_RECEIPT_TIMEOUT_S", "RPC_TIMEOUT_S", "GATEWAY_POLICY"):
         if env.get(opt):
             os.environ[opt] = env[opt]
     # DEVICE_ADDRESS stays unset: in pipelining mode the relayer checks each
@@ -340,7 +363,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         raise SystemExit(f"no contract at {contract.address}")
 
     devices = device_addresses(args)
-    price = int(env.get("PRICE_WEI_PER_KWH", SCALED_PRICE_WEI_PER_KWH))
+    price = load_profile(env).price_wei
     planned = plan_per_channel([int(x) for x in args.levels.split(",")], args.n)
     bal = w3.eth.get_balance(gateway.address)
     print(f"  load gateway {gateway.address} balance {bal:,} wei")
@@ -371,7 +394,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
             "CHANNEL_ADDRESS": chan,
             "VERIFYING_CONTRACT": contract.address,
             "CHAIN_ID": str(chain_id),
-            "PRICE_WEI_PER_KWH": str(price),
+            "SERVICE_PROFILE": load_profile(env).id,  # v3 F2-E: price comes from the profile
             "GATEWAY_URL": args.device_gateway_url,
         }
         if args.local:
@@ -529,7 +552,7 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
 def check_channels(args: argparse.Namespace, k: int, n_total: dict[int, int]) -> None:
     """Every channel exists, names the load gateway, and can cover its ticks."""
     env = read_env(args.env_file)
-    price = int(env.get("PRICE_WEI_PER_KWH", SCALED_PRICE_WEI_PER_KWH))
+    price = load_profile(env).price_wei
     for i in range(1, k + 1):
         chan = env.get(f"LOAD_CHANNEL_{i}")
         if not chan:

@@ -210,7 +210,7 @@ class HttpTransport:
         """Round trip of the most recent POST, or None if none has completed."""
         return self.last_marks.rtt_ns if self.last_marks else None
 
-    def build_request(self, signed: SignedVoucher, *, close: bool = False) -> dict[str, Any]:
+    def build_request(self, signed: SignedVoucher, *, close: bool = False, hold: bool = False) -> dict[str, Any]:
         """Map the device's wire payload onto the gateway's request schema."""
         wire = signed.to_wire()
         body: dict[str, Any] = {
@@ -221,7 +221,16 @@ class HttpTransport:
             # more than the resolution being thrown away here.
             "t0": wire["marks"]["t0_ns"] / 1e9,
             "t1": wire["marks"]["t1_ns"] / 1e9,
+            # v3 F2: the plaintext service fact and its profile, so the gateway can
+            # recompute serviceRef and check amount and rate instead of trusting them.
+            "profile": wire.get("profile"),
+            "service": wire["service"],
         }
+        if hold:
+            # Channel mode: checked and kept by the gateway, no transaction, and no
+            # merchant countersignature needed (nothing is submitted).
+            body["hold"] = True
+            return body
         if close:
             # Ask for close() rather than settle(): the last voucher of a
             # channel both pays the merchant and returns the remainder.
@@ -230,14 +239,14 @@ class HttpTransport:
             body["sigMerchant"] = self.countersign(signed.voucher)
         return body
 
-    def send(self, signed: SignedVoucher, *, close: bool = False) -> dict[str, Any]:
+    def send(self, signed: SignedVoucher, *, close: bool = False, hold: bool = False) -> dict[str, Any]:
         """POST one voucher and return the gateway's `RelayResult` as a dict.
 
         Raises `GatewayError` on a refusal or a dead gateway. A voucher that was
         accepted but not submitted is *not* an error - that is calldata-only
         mode, and the caller reads `submitted` to tell the two apart.
         """
-        body = self.build_request(signed, close=close)
+        body = self.build_request(signed, close=close, hold=hold)
         endpoint = f"{self.url}/voucher"
 
         # Both clocks, at both ends of the exchange. `t4_dev` is mark t4 taken

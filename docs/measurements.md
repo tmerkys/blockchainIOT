@@ -1155,6 +1155,11 @@ Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
 - Roles: gateway `0xc2084f9f57a0A8470b17054cC96FC0903c84B324` sends and funds (as `experiments/costs.py`);
   merchant `0xc154F645c9f7308C5D5533Da97c97e615BA99C04` signs only; payout
   `0xcE683189FBb20A065DdbFcebd66fB92a683413B2` (fresh, 0 wei before); device = throwaway key for this run.
+  **Note (2026-11-30, after the run):** this payout wallet's private key was exposed. It was pasted into
+  `PAYOUT_ADDRESS` by mistake and printed by a traceback (`docs/ai_errors.md` #6). E1 measures gas only, so
+  the results stand, but this payout was not a cold wallet. It holds 4 testnet wei and is retired. The
+  key was never committed (all refs, reflogs and 1,015 unreachable blobs searched). From now on
+  `PAYOUT_ADDRESS` = `0x24744b1a9e9A195704a59AA74186829338df61d5`.
   Deposits 10 wei per channel, payments 1-3 wei; payout received 4 wei (expected 4).
 
 | label | tx | gasUsed | Foundry (`snapshots/PaymentChannel.json`) | Δ | v2 real Base Sepolia | Δ vs v2 | l1Fee (wei) |

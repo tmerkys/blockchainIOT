@@ -58,7 +58,8 @@ from web3 import Web3  # noqa: E402
 from web3.logs import DISCARD  # noqa: E402
 
 from device.agent import AgentConfig, DeviceAgent  # noqa: E402
-from device.sensor import KwhMeter  # noqa: E402
+from device.agent import meter_for  # noqa: E402
+from shared.profiles import get_profile  # noqa: E402
 from device.transport.http_client import GatewayError, HttpTransport  # noqa: E402
 from shared.envcheck import env_address  # noqa: E402
 from shared.voucher import Voucher, sign_open_terms  # noqa: E402
@@ -470,10 +471,12 @@ def main(argv: list[str] | None = None) -> int:
                 channel=channel,
                 verifying_contract=payment_channel,
                 chain_id=chain_id,
+                # v3 F2: the gateway started above checks this profile by default.
+                profile=get_profile(env.get("SERVICE_PROFILE") or None),
             ),
             transport=transport,
         )
-        meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
+        meter = meter_for(agent.config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
         session = meter.start_session()
         print(f"  session {session}  device {agent.address}")
 

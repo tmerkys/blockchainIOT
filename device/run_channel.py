@@ -43,9 +43,8 @@ for _path in (_HERE, _HERE.parent / "shared"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from run_tick import load_env, merchant_countersigner, ms  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
 from transport.http_client import GatewayError, HttpTransport  # noqa: E402
 
 PER_TICK_SETTLE_GAS = 75_029
@@ -128,6 +127,13 @@ def main(argv: list[str] | None = None) -> int:
         help="pace ticks at --tick-seconds of wall time (200 x 2 s = ~7 min)",
     )
     parser.add_argument(
+        "--no-hold",
+        action="store_true",
+        help="v2 behaviour: keep the vouchers on the device and send only the last one. "
+        "Default (v3 F2-C): send every voucher on the gateway's hold path, where it is "
+        "verified and policy-checked without a transaction.",
+    )
+    parser.add_argument(
         "--settle-only",
         action="store_true",
         help="submit settle() instead of close(), leaving the channel open",
@@ -158,7 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     print("=== 1. channel ===================================================")
     print(f"  device           {account.address}")
     print(f"  channel          {config.channel}")
-    print(f"  price            {config.price_wei_per_kwh:,} wei/kWh")
+    print(f"  price            {config.price_wei_per_kwh:,} wei/kWh  (profile {config.profile_id})")
+    print(f"  per voucher      {'held at the gateway (v3)' if not args.no_hold else 'kept on the device (v2)'}")
 
     health = transport.health()
     if health.get("status") != "ok":
@@ -181,13 +188,14 @@ def main(argv: list[str] | None = None) -> int:
     agent.resume_from(paid=paid, nonce=int(state["nonce"]))
 
     print(f"\n=== 2. accumulate {args.ticks} ticks off-chain ==========================")
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
     session = meter.start_session()
     print(f"  session          {session}")
     if args.realtime:
         print(f"  pacing           realtime, ~{args.ticks * args.tick_seconds / 60:.1f} min")
 
     signing_ns: list[int] = []
+    hold_rtt_ns: list[int] = []
     final = None
     started = time.monotonic()
     for event in meter.stream(args.ticks, realtime=args.realtime):
@@ -196,6 +204,19 @@ def main(argv: list[str] | None = None) -> int:
         # anywhere and never touch the chain.
         final = agent.handle_event(event)
         signing_ns.append(final.signing_ns)
+        if not args.no_hold:
+            # Every voucher but the last goes on the hold path; the last one is
+            # submitted with close below (the gateway treats it as a resubmission
+            # if it already holds it).
+            try:
+                transport.send(final, hold=True)
+            except GatewayError as exc:
+                print(f"\n  GATEWAY REFUSED voucher nonce {final.voucher.nonce}: {exc}")
+                if exc.body:
+                    print(f"  body: {json.dumps(exc.body, indent=2)}")
+                return 1
+            if transport.last_rtt_ns is not None:
+                hold_rtt_ns.append(transport.last_rtt_ns)
         if final.voucher.nonce % 50 == 0 or final.voucher.nonce == 1:
             print(f"    tick {len(signing_ns):>4}  nonce {final.voucher.nonce:>4}  "
                   f"{final.voucher.cumulativeAmount:>18,} wei  "
@@ -214,6 +235,10 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     report_accumulation(signing_ns, final, args.ticks)
+    if hold_rtt_ns:
+        ms = [n / 1e6 for n in hold_rtt_ns]
+        print(f"  hold round trip  mean {statistics.mean(ms):.2f} ms, median {statistics.median(ms):.2f} ms, "
+              f"max {max(ms):.2f} ms over {len(ms)} vouchers (device clock)")
     print(f"  wall time for accumulation {elapsed:.2f} s")
 
     action = "settle()" if args.settle_only else "close()"

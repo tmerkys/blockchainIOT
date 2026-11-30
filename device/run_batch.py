@@ -75,9 +75,8 @@ for _path in (_HERE, _HERE.parent / "shared"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from run_tick import load_env, merchant_countersigner  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
 from transport.http_client import DeviceMarks, GatewayError, HttpTransport  # noqa: E402
 
 LOG_DIR = _HERE.parent / "experiments" / "device_log"
@@ -127,6 +126,7 @@ def build_record(
     status: str,
     error: str | None = None,
     cpu: dict[str, int | None] | None = None,
+    profile: str | None = None,
 ) -> dict[str, Any]:
     """Flatten one run into the record the laptop writes as a CSV row.
 
@@ -187,6 +187,8 @@ def build_record(
         "rpcHost": result.get("rpcHost"),
         "blockTimestamp": result.get("blockTimestamp"),
         "headAtReceipt": result.get("headAtReceipt"),
+        # v3 F2-E: the service profile the voucher was priced and checked under.
+        "profile": profile,
     }
 
 
@@ -255,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     agent.resume_from(paid=int(state["paid"]), nonce=int(state["nonce"]))
 
     rng = random.Random(args.seed)
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
     meter.start_session()
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -302,7 +304,7 @@ def main(argv: list[str] | None = None) -> int:
 
         record = build_record(
             run=run, iface=iface, signed=signed, marks=marks, result=result,
-            status=status, error=error, cpu=cpu,
+            status=status, error=error, cpu=cpu, profile=config.profile_id,
         )
         line = json.dumps(record, separators=(",", ":"))
         print(line, flush=True)

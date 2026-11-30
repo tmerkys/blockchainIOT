@@ -282,16 +282,33 @@ def test_config_from_env_requires_channel_parameters():
 
 
 def test_config_from_env_reads_overrides():
+    # v3 F2-E: price comes from the service profile; SERVICE_PROFILE picks it.
     config = AgentConfig.from_env(
         {
             "CHANNEL_ADDRESS": CHANNEL,
             "VERIFYING_CONTRACT": VERIFYING_CONTRACT,
             "CHAIN_ID": "84532",
-            "PRICE_WEI_PER_KWH": "1000",
+            "SERVICE_PROFILE": "ev_charging_scaled",
             "VOUCHER_DEADLINE_SECONDS": "60",
         }
     )
-    assert (config.chain_id, config.price_wei_per_kwh, config.deadline_seconds) == (84532, 1000, 60)
+    assert (config.chain_id, config.price_wei_per_kwh, config.deadline_seconds) == (84532, 1_400_000_000_000, 60)
+    assert config.profile_id == "ev_charging_scaled"
+
+
+def test_config_refuses_a_price_that_disagrees_with_the_profile():
+    # Was: PRICE_WEI_PER_KWH overrode the price (v2). A device priced differently
+    # from the gateway's profile would fail every voucher with amount_mismatch,
+    # so the disagreement is refused at startup instead.
+    with pytest.raises(ValueError, match="disagrees with profile"):
+        AgentConfig.from_env(
+            {
+                "CHANNEL_ADDRESS": CHANNEL,
+                "VERIFYING_CONTRACT": VERIFYING_CONTRACT,
+                "CHAIN_ID": "84532",
+                "PRICE_WEI_PER_KWH": "1000",
+            }
+        )
 
 
 def test_load_account_from_raw_key():

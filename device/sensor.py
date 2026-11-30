@@ -13,6 +13,7 @@ survive that requirement across languages or JSON round-trips.
 
 from __future__ import annotations
 
+import math
 import random
 import time
 import uuid
@@ -124,13 +125,25 @@ class KwhMeter:
         tick_seconds: float = 2.0,
         jitter: float = 0.05,
         seed: int | None = None,
+        clock: str = "nominal",
     ) -> None:
+        """`clock="nominal"` (v2): every tick is `tick_seconds` of energy, rounded per
+        tick, whatever the real gap. `clock="wall"` (v3, F2-D): a tick is the energy of
+        the real time since the previous tick, accumulated exactly and floored, so the
+        rounding remainder carries forward instead of being lost or inflated; each tick
+        still bills >= 1 unit so `cumulativeAmount` always rises. With `--gap 0` runs
+        that keeps the claimed rate physical, which the gateway's policy now checks."""
         if power_kw <= 0:
             raise ValueError("power_kw must be positive")
         if tick_seconds <= 0:
             raise ValueError("tick_seconds must be positive")
         if not 0 <= jitter < 1:
             raise ValueError("jitter must be in [0, 1)")
+        if clock not in ("nominal", "wall"):
+            raise ValueError("clock must be 'nominal' or 'wall'")
+        self.clock = clock
+        self._exact_mwh = 0.0
+        self._last_mono_ns: int | None = None
 
         self.power_kw = power_kw
         self.tick_seconds = tick_seconds
@@ -149,7 +162,17 @@ class KwhMeter:
         self.session_id = session_id or uuid.uuid4().hex
         self.cumulative_mwh = 0
         self.sequence = 0
+        self._exact_mwh = 0.0
+        self._last_mono_ns = None
         return self.session_id
+
+    @classmethod
+    def from_profile(cls, profile, *, seed: int | None = None, clock: str = "wall") -> "KwhMeter":
+        """The meter a service profile describes (`config/service_profiles.json`)."""
+        s = profile.simulator
+        if s.kind != "kwh_meter":
+            raise ValueError(f"profile {profile.id} simulates {s.kind!r}, not a kWh meter")
+        return cls(power_kw=s.power_kw, tick_seconds=s.tick_seconds, jitter=s.jitter, seed=seed, clock=clock)
 
     def tick(self, *, elapsed_seconds: float | None = None) -> SensorEvent:
         """Fire one service event and stamp `t0`.
@@ -161,15 +184,29 @@ class KwhMeter:
             self.start_session()
         assert self.session_id is not None  # narrowed for type checkers
 
-        elapsed = self.tick_seconds if elapsed_seconds is None else elapsed_seconds
-        if elapsed <= 0:
+        now_mono_ns = time.monotonic_ns()
+        if elapsed_seconds is not None:
+            elapsed = elapsed_seconds
+        elif self.clock == "wall" and self._last_mono_ns is not None:
+            elapsed = (now_mono_ns - self._last_mono_ns) / 1e9
+        else:
+            elapsed = self.tick_seconds  # nominal mode, or a session's first tick
+        if elapsed < 0 or (elapsed == 0 and elapsed_seconds is not None):
             raise ValueError("elapsed_seconds must be positive")
+        self._last_mono_ns = now_mono_ns
 
         factor = 1.0 + self._rng.uniform(-self.jitter, self.jitter)
-        energy_mwh = round(self.power_kw * (elapsed / SECONDS_PER_HOUR) * MWH_PER_KWH * factor)
-        # A tick that rounds to zero would leave cumulativeAmount flat, which
-        # the contract rejects as non-monotonic. Charge for the smallest unit.
-        energy_mwh = max(energy_mwh, 1)
+        exact = self.power_kw * (elapsed / SECONDS_PER_HOUR) * MWH_PER_KWH * factor
+        if self.clock == "wall":
+            # Carry the remainder: bill floor(total exact energy) minus what is already
+            # billed. A tick below one unit still bills one (so the amount rises by
+            # >= 1 wei, profile price >= 1 wei/unit); the exact total then catches up.
+            self._exact_mwh += exact
+            energy_mwh = max(math.floor(self._exact_mwh) - self.cumulative_mwh, 1)
+        else:
+            # v2 behaviour, unchanged: round per tick; a tick that rounds to zero
+            # would leave cumulativeAmount flat (contract: "not monotonic").
+            energy_mwh = max(round(exact), 1)
 
         self.cumulative_mwh += energy_mwh
         self.sequence += 1

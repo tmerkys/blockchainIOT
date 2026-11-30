@@ -43,7 +43,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from run_batch import (  # noqa: E402
     STATUS_ERROR,
     STATUS_REFUSED,
@@ -55,7 +55,6 @@ from run_batch import (  # noqa: E402
     route_iface,
 )
 from run_tick import ENV_FILE, load_env  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
 from transport.http_client import GatewayError, HttpTransport  # noqa: E402
 
 LOG_DIR = _HERE.parent / "experiments" / "device_log"
@@ -125,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
 
     seed = args.seed if args.seed is not None else int.from_bytes(os.urandom(4), "big")
     rng = random.Random(seed)
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=seed)
     meter.start_session()
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -183,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
 
         record = build_record(
             run=run, iface=iface, signed=signed, marks=marks, result=result,
-            status=status, error=error, cpu=cpu,
+            status=status, error=error, cpu=cpu, profile=config.profile_id,
         )
         record["device"] = args.device_index
         record["deviceAddress"] = account.address

@@ -50,8 +50,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
 from eth_account import Account  # noqa: E402
 from eth_account.messages import encode_typed_data  # noqa: E402
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from transport.http_client import DeviceMarks, GatewayError, HttpTransport  # noqa: E402
 from voucher import Voucher  # noqa: E402
 
@@ -263,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
     # Resume from what the chain has already settled, so this voucher is
     # monotonic even though the meter session restarts at zero.
     agent.resume_from(paid=int(state["paid"]), nonce=int(state["nonce"]))
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
     session = meter.start_session(args.session)
 
     event = meter.tick()
