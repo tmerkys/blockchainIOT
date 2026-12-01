@@ -34,7 +34,8 @@ Subcommands (all take `--env-file`, default `.env.load`, gitignored):
   RPC_URL, CHAIN_ID, PAYMENT_CHANNEL_ADDRESS   the deployed PaymentChannel
   MERCHANT_ADDRESS                             the existing merchant (third signer)
   PAYOUT_ADDRESS                               v3: receives the payments (merchant's wallet)
-  MERCHANT_PRIVATE_KEY                         v3, `setup` only: signs each channel's OpenTerms
+  MERCHANT_URL                                 v3 F3: the merchant service (consent + countersign);
+                                               MERCHANT_PRIVATE_KEY must NOT be in this file
   LOAD_GATEWAY_PRIVATE_KEY, LOAD_GATEWAY_ADDRESS   from `gateway-key`
   SERVICE_PROFILE                              v3: default ev_charging_scaled (1.4e12 wei/kWh,
                                                the M4/M5 scaled price); PRICE_WEI_PER_KWH, if
@@ -96,8 +97,8 @@ RECORD_COLUMNS = [
     "cpu_sign_ms", "cpu_countersign_ms", "cpu_device_ms",
     # exp/rpc additions to run_batch.build_record (runner.RPC_RECORD_COLUMNS)
     "rpcHost", "blockTimestamp", "headAtReceipt",
-    # v3 F2-E: service profile id per row (earlier CSVs lack it)
-    "profile",
+    # v3 F2-E: service profile id per row; F3: merchant location + round trip
+    "profile", "merchant_location", "merchant_ms",
     # device/run_load.py additions
     "device", "deviceAddress", "channel", "closed",
     "failure", "txNonce", "nonceEpoch", "inflight", "gapBehind", "nonceResyncs",
@@ -296,6 +297,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         "CONFIRMATIONS": env.get("CONFIRMATIONS", "1"),
         # v3 F2: the gateway checks the same profile the devices price with.
         "GATEWAY_SERVICE_PROFILE": load_profile(env).id,
+        # v3 F3: countersignatures come from the merchant service.
+        "MERCHANT_URL": env.get("MERCHANT_URL", ""),
     })
     for opt in ("GATEWAY_RECEIPT_TIMEOUT_S", "RPC_TIMEOUT_S", "GATEWAY_POLICY"):
         if env.get(opt):
@@ -378,15 +381,15 @@ def cmd_setup(args: argparse.Namespace) -> int:
                 raise SystemExit(f"dev{i} {device} is one of the other signers or the payout")
             deposit = (args.deposit_wei if args.deposit_wei is not None
                        else math.ceil(planned.get(i, 0) * args.margin) * tick_wei(price))
-            # One consent per device: OpenTerms names the device. Signed with the
-            # merchant key from this env file (never printed).
+            # One consent per device: OpenTerms names the device. v3 F3: from the
+            # merchant service (MERCHANT_URL), never a key on this PC.
             signer, consent, deadline = merchant_consent(
                 {k: v for k, v in env.items() if k != "MERCHANT_OPEN_CONSENT"},
                 device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
                 contract=contract.address, deadline=consent_deadline(w3, 3600),
             )
             if signer != merchant:
-                raise SystemExit("MERCHANT_PRIVATE_KEY does not belong to MERCHANT_ADDRESS")
+                raise SystemExit(f"merchant service signs as {signer}, not MERCHANT_ADDRESS {merchant}")
             chan = open_channel(w3, contract, gateway, device, gateway.address, merchant, deposit,
                                 payout, consent, deadline)
             update_env(args.env_file, {f"LOAD_DEVICE_{i}": device, f"LOAD_CHANNEL_{i}": chan})
@@ -397,10 +400,6 @@ def cmd_setup(args: argparse.Namespace) -> int:
             "SERVICE_PROFILE": load_profile(env).id,  # v3 F2-E: price comes from the profile
             "GATEWAY_URL": args.device_gateway_url,
         }
-        if args.local:
-            # Smoke only: the local devices have no base .env to take the
-            # merchant key from, so it comes from the (anvil) env file.
-            overlay["MERCHANT_PRIVATE_KEY"] = env["MERCHANT_PRIVATE_KEY"]
         text = "".join(f"{k}={v}\n" for k, v in overlay.items())
         if args.local:
             (args.local / f".env.load.dev{i}.channel").write_text(text, encoding="utf-8")

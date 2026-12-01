@@ -59,6 +59,22 @@ class Simulator:
     power_kw: float
     tick_seconds: float
     jitter: float
+    # v3 F3: the shared charger model and each meter's own error.
+    charger_seed: str = "magis-charger-v3"
+    bucket_s: float = 0.1
+    meter_noise: float = 0.005
+    """Each meter's fixed gain error per session is drawn from ±meter_noise."""
+
+    def charger(self, units_per_kwh: int = 1_000_000):
+        """The shared physical model (`shared/charger.py`) this profile describes."""
+        try:
+            from shared.charger import ChargerModel
+        except ImportError:  # device side: shared/ itself is on sys.path
+            from charger import ChargerModel
+        return ChargerModel(
+            seed=self.charger_seed, power_kw=self.power_kw, jitter=self.jitter,
+            bucket_s=self.bucket_s, units_per_kwh=units_per_kwh,
+        )
 
 
 @dataclass(frozen=True)
@@ -78,6 +94,7 @@ class ServiceProfile:
     simulator: Simulator
     timing_slack_s: float
     burst_capacity_s: float
+    merchant_timing_allowance_s: float
     window: Window | None
     first_signer: str
 
@@ -96,9 +113,32 @@ class ServiceProfile:
 
     @property
     def max_units_per_second(self) -> float:
-        """Physical maximum: rated power at the meter's largest upward variation."""
+        """Largest rate an honest meter can report: rated power at the charger's
+        largest upward variation, read by a meter at its largest upward gain error
+        (F3: meter_noise). All derived from the simulator block, nothing hard-coded."""
         s = self.simulator
-        return s.power_kw * (1 + s.jitter) * self.units_per_display_unit / SECONDS_PER_HOUR
+        return s.power_kw * (1 + s.jitter) * (1 + s.meter_noise) * self.units_per_display_unit / SECONDS_PER_HOUR
+
+    @property
+    def meter_tolerance(self) -> float:
+        """F3-G: relative tolerance between two meters' cumulative readings, derived:
+        both gains can sit at opposite ends of ±meter_noise (2 × noise), plus 10%
+        margin. ev_charging: 2 × 0.5% × 1.1 = 1.1%."""
+        return 2 * self.simulator.meter_noise * 1.1
+
+    @property
+    def meter_timing_allowance_units(self) -> float:
+        """F3-G: absolute allowance for the two meters' windows not lining up. The
+        merchant's window runs from (its first request) to (this request), the device's
+        from its first t0 to this t0, so they differ by the CHANGE in request latency
+        between the session's first voucher and this one. `merchant_timing_allowance_s`
+        of max-rate energy (0.25 s for ev_charging; measured hold round trips were
+        36-62 ms, smoke test v3-S1). Deliberately NOT `timing_slack_s` (1 s): that let
+        a device over-claim ~half a tick on a session's first voucher."""
+        return self.max_units_per_second * self.merchant_timing_allowance_s
+
+    def charger(self):
+        return self.simulator.charger(self.units_per_display_unit)
 
     @property
     def slack_s(self) -> float:
@@ -121,9 +161,14 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
     simulator = Simulator(
         kind=sim["kind"], power_kw=float(sim["power_kw"]),
         tick_seconds=float(sim["tick_seconds"]), jitter=float(sim["jitter"]),
+        charger_seed=str(sim.get("charger_seed", "magis-charger-v3")),
+        bucket_s=float(sim.get("bucket_s", 0.1)),
+        meter_noise=float(sim.get("meter_noise", 0.005)),
     )
     if simulator.power_kw <= 0 or simulator.tick_seconds <= 0 or not 0 <= simulator.jitter < 1:
         raise ValueError(f"profile {pid}: bad simulator parameters")
+    if not 0 <= simulator.meter_noise < 0.1 or simulator.bucket_s <= 0:
+        raise ValueError(f"profile {pid}: bad meter_noise / bucket_s")
     price = raw["price"]
     wei, per = int(price["wei"]), int(price["per_units"])
     if per <= 0 or wei < per:
@@ -144,6 +189,7 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         id=pid, unit=raw["unit"], units_per_display_unit=int(raw["units_per_display_unit"]),
         price_wei=wei, price_per_units=per, service_ref_scheme=raw["service_ref"],
         simulator=simulator, timing_slack_s=float(raw.get("timing_slack_s", 1.0)), burst_capacity_s=burst,
+        merchant_timing_allowance_s=float(raw.get("merchant_timing_allowance_s", 0.25)),
         window=window, first_signer=raw["first_signer"],
     )
 

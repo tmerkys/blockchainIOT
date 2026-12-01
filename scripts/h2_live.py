@@ -23,6 +23,14 @@ politely decline to spend gas — and puts the transaction on chain anyway.
 The H2 claim is that this fails on the chain, not in the gateway's manners.
 A mined transaction with `status = 0` and an escrow that has not moved is what
 proves it, and nothing less does.
+
+**v3 F3 — this script keeps the merchant key on the gateway PC ON PURPOSE.** It
+simulates a gateway and a merchant colluding (`MERCHANT_PRIVATE_KEY` in the PC's
+gitignored `.env.attack-sim`, read by nothing else), the strongest coalition short
+of the device. Everywhere else in v3 the
+merchant key lives only in the merchant service. Rows this script produces are
+`merchant_location = gateway_pc_attack_sim`. Do not reuse its key handling as a
+pattern for anything that is not this attack.
 """
 
 from __future__ import annotations
@@ -51,6 +59,8 @@ from gateway.relayer import Relayer, RelayerConfig  # noqa: E402
 from scripts.e2e_m1 import load_env, require  # noqa: E402
 from scripts.m2_setup import load_artifact, send  # noqa: E402
 from shared.voucher import Voucher, sign_open_terms  # noqa: E402
+
+MERCHANT_LOCATION = "gateway_pc_attack_sim"  # v3 F3-J: deliberate, see the module docstring
 
 FORCED_GAS = 300_000
 """Gas limit for the forced attack transaction. Hard-coded precisely because
@@ -119,7 +129,16 @@ def main(argv: list[str] | None = None) -> int:
     rpc_url, contract_addr = require(env, "RPC_URL", "PAYMENT_CHANNEL_ADDRESS")
     chain_id = int(env["CHAIN_ID"])
     gateway_key, device_key_unused = env["GATEWAY_PRIVATE_KEY"], None
-    merchant_key = env["MERCHANT_PRIVATE_KEY"]
+    # v3 F3: the merchant key is no longer in .env. This attack simulation reads it
+    # from its own gitignored file, so the collusion stays explicit and labelled.
+    attack_env = REPO_ROOT / ".env.attack-sim"
+    if not attack_env.exists():
+        raise SystemExit(
+            f"{attack_env.name} not found. This script simulates gateway+merchant collusion and "
+            "needs the merchant key there (MERCHANT_PRIVATE_KEY=...). Nothing else may use it."
+        )
+    merchant_key = load_env(attack_env)["MERCHANT_PRIVATE_KEY"]
+    print(f"  merchant key from {attack_env.name}  (merchant_location = {MERCHANT_LOCATION})")
     gateway_url = f"http://127.0.0.1:{env.get('GATEWAY_PORT', '8000')}"
 
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 30}))

@@ -33,7 +33,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass, field
 from fractions import Fraction
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from eth_utils import to_checksum_address
 
@@ -83,6 +83,9 @@ class Admission:
     elapsed_s: float
     billed_wei: int
     allowed_wei: int
+    # v3 F3: the state change this voucher makes, applied by `commit()` only after
+    # the merchant countersigned. None for a resubmission (no change).
+    apply: Optional[Callable[[], None]] = field(default=None, repr=False, compare=False)
 
 
 class ServicePolicy:
@@ -98,8 +101,15 @@ class ServicePolicy:
         service: dict[str, Any] | None,
         profile_id: str | None,
         t_gw: float,
+        *,
+        commit: bool = True,
     ) -> Admission:
-        """Check one voucher and, if it passes, record it. Raises `PolicyRejected`."""
+        """Check one voucher and, if it passes, record it. Raises `PolicyRejected`.
+
+        With `commit=False` (v3 F3) nothing is recorded yet: the gateway first asks the
+        merchant to countersign, and calls `commit(admission)` only if it did. A voucher
+        the merchant refuses must not become the channel's latest, or the last good
+        voucher could no longer be closed with (`stale_nonce`)."""
         p = self.profile
         if profile_id != p.id:
             raise PolicyRejected(PROFILE_MISMATCH, f"gateway serves {p.id!r}, voucher says {profile_id!r}")
@@ -205,24 +215,39 @@ class ServicePolicy:
                         f"{spent} + {delta} wei in {p.window.window_s:g} s exceeds {p.window.max_wei} wei",
                     )
 
-            # --- accepted: record ---------------------------------------------------
-            if p.window is not None:
-                window.append((t_gw, delta))
-            if st is None:
-                self._channels[channel] = _Channel(
-                    first_gw=t_gw, first_dev_ts=dev_ts, paid_first=paid_first,
-                    last_nonce=voucher.nonce, last_amount=amount,
-                    last_service_ref=bytes(voucher.serviceRef), session_id=session,
-                    session_baseline=baseline, session_units=units, window=window,
-                    tokens=tokens_after, credited_s=span,
-                )
-            else:
-                st.last_nonce = voucher.nonce
-                st.last_amount = amount
-                st.last_service_ref = bytes(voucher.serviceRef)
-                st.session_id = session
-                st.session_baseline = baseline
-                st.session_units = units
-                st.tokens = tokens_after
-                st.credited_s = span
-            return Admission(False, elapsed, billed, allowed)
+            # --- accepted: record (now, or on commit) ----------------------------------
+            nonce, ref = voucher.nonce, bytes(voucher.serviceRef)
+            prior_nonce = st.last_nonce if st is not None else None
+
+            def apply() -> None:
+                # Runs under self._lock. Re-checks that nothing else was recorded for
+                # this channel in between (a concurrent voucher on the same channel).
+                cur = self._channels.get(channel)
+                if (cur.last_nonce if cur is not None else None) != prior_nonce:
+                    raise PolicyRejected(STALE_NONCE, f"channel advanced while nonce {nonce} awaited the merchant")
+                if p.window is not None:
+                    window.append((t_gw, delta))
+                if cur is None:
+                    self._channels[channel] = _Channel(
+                        first_gw=t_gw, first_dev_ts=dev_ts, paid_first=paid_first,
+                        last_nonce=nonce, last_amount=amount,
+                        last_service_ref=ref, session_id=session,
+                        session_baseline=baseline, session_units=units, window=window,
+                        tokens=tokens_after, credited_s=span,
+                    )
+                else:
+                    cur.last_nonce, cur.last_amount, cur.last_service_ref = nonce, amount, ref
+                    cur.session_id, cur.session_baseline, cur.session_units = session, baseline, units
+                    cur.tokens, cur.credited_s = tokens_after, span
+
+            if commit:
+                apply()
+                return Admission(False, elapsed, billed, allowed)
+            return Admission(False, elapsed, billed, allowed, apply=apply)
+
+    def commit(self, admission: Admission) -> None:
+        """Record a voucher admitted with `commit=False` (after the merchant signed)."""
+        if admission.apply is None:
+            return
+        with self._lock:
+            admission.apply()

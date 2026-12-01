@@ -1,5 +1,10 @@
 """M1 end-to-end: sensor event on this machine -> `Settled` on the chain.
 
+**Legacy (pre-v3 F3), local anvil only.** Everything runs on one machine and the
+merchant countersigns in this process, so its gateway runs with
+`GATEWAY_MERCHANT_MODE=device_supplied` (rows: merchant_location = device_supplied).
+For the v3 flow (merchant as its own service) see docs/merchant-deploy.md.
+
     python scripts/e2e_m1.py
 
 CLAUDE.md's M1 is "done when one command produces a `Settled` event and prints
@@ -448,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
             "MERCHANT_ADDRESS": merchant.address,
             "GATEWAY_SUBMIT": "1",
             "CONFIRMATIONS": env.get("CONFIRMATIONS", "1"),
+            "GATEWAY_MERCHANT_MODE": "device_supplied",  # legacy M1, see module docstring
         },
         host,
         port,

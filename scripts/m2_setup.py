@@ -55,7 +55,6 @@ from web3.logs import DISCARD  # noqa: E402
 from scripts.e2e_m1 import ARTIFACT, ENV_FILE, load_env, require  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
 from shared.envcheck import env_address  # noqa: E402
-from shared.voucher import sign_open_terms  # noqa: E402
 
 DEPLOY_TIMEOUT_S = 120
 NONCE_RETRIES = 3
@@ -144,12 +143,13 @@ def merchant_consent(
 ) -> tuple[str, HexBytes | None, int]:
     """(merchant address, consent signature, consent deadline) for `open()`.
 
-    Pre-signed consent (`MERCHANT_OPEN_CONSENT` + `MERCHANT_ADDRESS` +
-    `MERCHANT_OPEN_CONSENT_DEADLINE`) wins, so the merchant key need not be on
-    this machine at all; its own deadline is used and `deadline` is ignored.
-    Otherwise it is signed with `MERCHANT_PRIVATE_KEY`, expiring at `deadline`.
-    With no contract yet (fresh deploy pending) only the address is resolved and
-    the signature is None. The key is never printed.
+    v3 F3: the merchant key is never on this machine. The consent comes from the
+    merchant service (`MERCHANT_URL`, POST /consent), which signs with its own key
+    and chooses its own payout and deadline; or from a pre-signed
+    `MERCHANT_OPEN_CONSENT` (+ `MERCHANT_ADDRESS`, `MERCHANT_OPEN_CONSENT_DEADLINE`).
+    The `payout` argument is what this run EXPECTS (`PAYOUT_ADDRESS`); a merchant
+    answering with another payout is refused. With no contract yet (fresh deploy
+    pending) only the address is resolved and the signature is None.
     """
     pre = env.get("MERCHANT_OPEN_CONSENT", "").strip()
     if pre:
@@ -158,17 +158,30 @@ def merchant_consent(
             raise SystemExit("MERCHANT_OPEN_CONSENT needs --contract (it is signed for one deployment)")
         (pre_deadline,) = require(env, "MERCHANT_OPEN_CONSENT_DEADLINE")
         return env_address(env, "MERCHANT_ADDRESS"), HexBytes(pre), int(pre_deadline)
-    key = env.get("MERCHANT_PRIVATE_KEY", "").strip()
-    if not key:
-        raise SystemExit("need MERCHANT_OPEN_CONSENT + MERCHANT_ADDRESS, or MERCHANT_PRIVATE_KEY, to open a channel")
-    address = Account.from_key(key).address
+    if env.get("MERCHANT_PRIVATE_KEY", "").strip():
+        raise SystemExit(
+            "v3 F3: MERCHANT_PRIVATE_KEY is in this env file. The merchant key must not be on the "
+            "gateway PC; get consent from the merchant service (MERCHANT_URL) instead."
+        )
+    url = env.get("MERCHANT_URL", "").strip()
+    if not url:
+        raise SystemExit("need MERCHANT_URL (the merchant service) or a pre-signed MERCHANT_OPEN_CONSENT")
     if contract is None:
-        return address, None, deadline
-    consent = sign_open_terms(
-        key, device=device, gateway=gateway, payout=payout, deadline=deadline,
-        chain_id=chain_id, verifying_contract=contract,
-    )
-    return address, consent, deadline
+        return env_address(env, "MERCHANT_ADDRESS"), None, deadline
+    import requests
+
+    r = requests.post(f"{url.rstrip('/')}/consent", json={"device": device, "gateway": gateway}, timeout=15)
+    if r.status_code != 200:
+        raise SystemExit(f"merchant service refused consent: HTTP {r.status_code} {r.text[:200]}")
+    c = r.json()
+    if Web3.to_checksum_address(c["verifyingContract"]) != Web3.to_checksum_address(contract):
+        raise SystemExit(f"merchant service signs for {c['verifyingContract']}, not {contract}: "
+                         "update MERCHANT_VERIFYING_CONTRACT on the merchant first")
+    if int(c["chainId"]) != chain_id:
+        raise SystemExit(f"merchant service signs for chain {c['chainId']}, not {chain_id}")
+    if Web3.to_checksum_address(c["payout"]) != Web3.to_checksum_address(payout):
+        raise SystemExit(f"merchant service pays out to {c['payout']}, but PAYOUT_ADDRESS is {payout}")
+    return Web3.to_checksum_address(c["merchant"]), HexBytes(c["consent"]), int(c["deadline"])
 
 
 def consent_deadline(w3: Web3, ttl_s: int) -> int:
@@ -366,11 +379,9 @@ def main(argv: list[str] | None = None) -> int:
     print("    DEVICE_KEYSTORE=/home/merkys/magis/device/keystore/device.json")
     print("    DEVICE_KEYSTORE_PASSWORD=<the passphrase you chose on the Pi>")
     print(f"    GATEWAY_URL=http://<laptop-ip>:{port}")
-    # Deliberately not echoed. This was harmless while every key in .env was an
-    # anvil dev key, and stopped being harmless the moment the same line ran
-    # against a public testnet: printed secrets end up in scrollback, CI logs
-    # and pasted transcripts, and a "testnet-only" key is still a key.
-    print("    MERCHANT_PRIVATE_KEY=<copy from the gateway's .env; not printed here>")
+    # v3 F3: the Pi must NOT get the merchant key; the merchant service holds it
+    # (docs/merchant-deploy.md). The device refuses to start if it finds one.
+    print("    SERVICE_PROFILE=<the gateway's GATEWAY_SERVICE_PROFILE>")
     print("\n  Then, on the Pi:  ./venv/bin/python device/run_tick.py")
     return 0
 

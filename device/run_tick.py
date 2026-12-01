@@ -83,27 +83,6 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
     return values
 
 
-def merchant_countersigner(key: str, chain_id: int, verifying_contract: str):
-    """The charging station operator's third signature.
-
-    Collected on the device side because the two parties are physically
-    together — the car is plugged into the station — so the countersignature
-    rides along with the voucher rather than costing a second round trip. It
-    is a stand-in for `merchant/signer.py` as its own process, and the key it
-    uses is an anvil dev key, unlike the device key beside it.
-    """
-    merchant = Account.from_key(key)
-
-    def countersign(voucher: Voucher) -> str:
-        signable = encode_typed_data(
-            full_message=voucher.to_typed_data(
-                chain_id=chain_id, verifying_contract=verifying_contract
-            )
-        )
-        return "0x" + Account.sign_message(signable, merchant.key).signature.hex()
-
-    return countersign, merchant.address
-
 
 def ms(ns: int | None) -> str:
     return "      -- " if ns is None else f"{ns / 1e6:8.1f} ms"
@@ -204,9 +183,6 @@ def main(argv: list[str] | None = None) -> int:
     gateway_url = env.get("GATEWAY_URL")
     if not gateway_url:
         raise SystemExit(f"{ENV_FILE} is missing GATEWAY_URL (e.g. http://192.168.32.54:8000)")
-    merchant_key = env.get("MERCHANT_PRIVATE_KEY")
-    if not merchant_key:
-        raise SystemExit(f"{ENV_FILE} is missing MERCHANT_PRIVATE_KEY; settle() is 3-of-3")
 
     config = AgentConfig.from_env()
     # The key is only ever read here, from the keystore this Pi generated.
@@ -218,13 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  channel          {config.channel}")
     print(f"  verifyingContract {config.verifying_contract}  chainId {config.chain_id}")
 
-    countersign, merchant_address = merchant_countersigner(
-        merchant_key, config.chain_id, config.verifying_contract
-    )
-    print(f"  merchant         {merchant_address} (countersigned on-device)")
+    print("  merchant         countersigns at its own service, asked by the gateway (v3 F3)")
 
     print("\n=== 2. gateway ===================================================")
-    transport = HttpTransport(gateway_url, countersign=countersign)
+    transport = HttpTransport(gateway_url)
     try:
         health = transport.health()
     except GatewayError as exc:

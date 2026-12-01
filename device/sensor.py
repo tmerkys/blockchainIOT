@@ -126,6 +126,9 @@ class KwhMeter:
         jitter: float = 0.05,
         seed: int | None = None,
         clock: str = "nominal",
+        charger=None,
+        meter_noise: float = 0.0,
+        time_fn=time.time,
     ) -> None:
         """`clock="nominal"` (v2): every tick is `tick_seconds` of energy, rounded per
         tick, whatever the real gap. `clock="wall"` (v3, F2-D): a tick is the energy of
@@ -144,6 +147,16 @@ class KwhMeter:
         self.clock = clock
         self._exact_mwh = 0.0
         self._last_mono_ns: int | None = None
+        # v3 F3: with a `charger` (shared/charger.py), wall-mode energy is the shared
+        # model's true energy over this meter's own wall-clock window, times this
+        # meter's own gain error, fixed per session within ±meter_noise.
+        if charger is not None and clock != "wall":
+            raise ValueError("a charger model needs clock='wall'")
+        self.charger = charger
+        self.meter_noise = meter_noise
+        self.time_fn = time_fn
+        self._t_prev_wall: float | None = None
+        self.gain = 0.0
 
         self.power_kw = power_kw
         self.tick_seconds = tick_seconds
@@ -164,6 +177,8 @@ class KwhMeter:
         self.sequence = 0
         self._exact_mwh = 0.0
         self._last_mono_ns = None
+        self._t_prev_wall = None
+        self.gain = self._rng.uniform(-self.meter_noise, self.meter_noise) if self.meter_noise else 0.0
         return self.session_id
 
     @classmethod
@@ -172,6 +187,9 @@ class KwhMeter:
         s = profile.simulator
         if s.kind != "kwh_meter":
             raise ValueError(f"profile {profile.id} simulates {s.kind!r}, not a kWh meter")
+        if clock == "wall":
+            return cls(power_kw=s.power_kw, tick_seconds=s.tick_seconds, jitter=s.jitter, seed=seed,
+                       clock="wall", charger=profile.charger(), meter_noise=s.meter_noise)
         return cls(power_kw=s.power_kw, tick_seconds=s.tick_seconds, jitter=s.jitter, seed=seed, clock=clock)
 
     def tick(self, *, elapsed_seconds: float | None = None) -> SensorEvent:
@@ -183,6 +201,9 @@ class KwhMeter:
         if self.session_id is None:
             self.start_session()
         assert self.session_id is not None  # narrowed for type checkers
+
+        if self.charger is not None:
+            return self._tick_charger(elapsed_seconds)
 
         now_mono_ns = time.monotonic_ns()
         if elapsed_seconds is not None:
@@ -218,6 +239,37 @@ class KwhMeter:
             cumulative_mwh=self.cumulative_mwh,
             timestamp=int(time.time()),
             t0_ns=time.time_ns(),
+            t0_mono_ns=time.monotonic_ns(),
+        )
+
+    def _tick_charger(self, elapsed_seconds: float | None) -> SensorEvent:
+        """v3 F3: integrate the shared charger model over this meter's own window.
+
+        The window runs from the previous tick (or, for a session's first tick, one
+        nominal tick earlier) to now, on this meter's wall clock. Remainder carry and
+        the >= 1 unit floor are as in F2-D.
+        """
+        assert self.session_id is not None
+        if self._t_prev_wall is None:
+            now = self.time_fn()
+            t_prev = now - (self.tick_seconds if elapsed_seconds is None else elapsed_seconds)
+        else:
+            t_prev = self._t_prev_wall
+            now = self.time_fn() if elapsed_seconds is None else t_prev + elapsed_seconds
+        if now < t_prev:
+            raise ValueError("clock went backwards")
+        self._t_prev_wall = now
+        self._exact_mwh += self.charger.energy_units(t_prev, now) * (1.0 + self.gain)
+        energy_mwh = max(math.floor(self._exact_mwh) - self.cumulative_mwh, 1)
+        self.cumulative_mwh += energy_mwh
+        self.sequence += 1
+        return SensorEvent(
+            session_id=self.session_id,
+            sequence=self.sequence,
+            energy_mwh=energy_mwh,
+            cumulative_mwh=self.cumulative_mwh,
+            timestamp=int(now),
+            t0_ns=int(now * 1e9),
             t0_mono_ns=time.monotonic_ns(),
         )
 

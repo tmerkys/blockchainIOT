@@ -49,6 +49,19 @@ DEFAULT_PRICE_WEI_PER_KWH = 140_000_000_000_000
 the thesis reports gas, and EUR only against one pinned price on one date."""
 
 
+def refuse_merchant_key(env: dict[str, str] | None = None) -> None:
+    """v3 F3: the device must not hold the merchant key. It belongs only to the
+    merchant service (its own process and user; docs/merchant-deploy.md). Checked in
+    the given env and the process environment (load_env copies .env into it)."""
+    for source in (env or {}, os.environ):
+        if (source.get("MERCHANT_PRIVATE_KEY") or "").strip():
+            raise SystemExit(
+                "v3 F3: MERCHANT_PRIVATE_KEY is in the device environment. The merchant key "
+                "belongs only to the merchant service; remove it from the device .env "
+                "(docs/merchant-deploy.md)."
+            )
+
+
 class AgentConfig:
     """Channel parameters the agent needs in order to build a voucher.
 
@@ -92,6 +105,7 @@ class AgentConfig:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> AgentConfig:
         e = os.environ if env is None else env
+        refuse_merchant_key(e)
         required = ("CHANNEL_ADDRESS", "VERIFYING_CONTRACT", "CHAIN_ID")
         missing = [k for k in required if not e.get(k)]
         if missing:

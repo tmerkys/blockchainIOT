@@ -92,7 +92,8 @@ def test_whole_second_device_timestamps_do_not_cause_false_rejections():
 def test_ev_charging_limit_is_derived_from_the_simulator_jitter():
     """F2-A: headroom comes from the simulator's variation parameter, not a constant."""
     s = EV.simulator
-    assert EV.max_units_per_second == pytest.approx(s.power_kw * (1 + s.jitter) * 1_000_000 / 3600)
+    # F3-G: also the meter gain error, so an honest meter at +noise is never "implausible".
+    assert EV.max_units_per_second == pytest.approx(s.power_kw * (1 + s.jitter) * (1 + s.meter_noise) * 1_000_000 / 3600)
     raw = {
         "unit": "mWh", "units_per_display_unit": 1_000_000,
         "price": {"wei": 140_000_000_000_000, "per_units": 1_000_000},

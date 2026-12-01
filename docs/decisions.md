@@ -154,3 +154,76 @@ load runs billing a nominal 2 s per tick.
   trigger the `paid` RPC or touch policy state, and a rejected voucher never changes state.
 - **E5 switch:** `GATEWAY_POLICY=0` turns the policy off (`from_env` default is on; a bare
   `RelayerConfig()` keeps it off so the pre-F2 unit tests are unchanged).
+
+## F3 — merchant as a separate service with its own meter
+
+Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal are marked.
+
+- **F — shared charger model, independent readings.** `shared/charger.py`: true power
+  P(t) = power_kw × (1 + jitter × u(charger_seed, ⌊t / 0.1 s⌋)). The device meter (wall mode) and
+  the merchant meter each integrate it over their own wall-clock window and apply their own gain
+  error. **Author's hard rule:** the merchant's reading comes only from its own copy of the
+  model/seed (its `config/service_profiles.json`) and its own clock (`merchant/meter.py`). The
+  request only names which session to read. Tests: `test_device_over_reporting_is_refused_meter_mismatch`
+  (fails with the comparison disabled) and `test_merchant_reading_ignores_everything_in_the_request`.
+- **G — 0.5% per meter, 1.1% tolerance, cumulative session energy (author's change: cumulative,
+  not per tick).** Each meter's gain is fixed per session, drawn from ±`meter_noise` (0.005). The
+  merchant countersigns iff |units_device − units_merchant| ≤ `meter_tolerance` × units_merchant +
+  `meter_timing_allowance_units`, where `meter_tolerance` = 2 × 0.005 × 1.1 = 1.1% (derived).
+  F2's rate limit now includes the meter gain: max rate = power × (1 + jitter) × (1 + meter_noise).
+  - **Timing allowance (my addition, needs the author's review).** The merchant's window runs from
+    its first request to this request, the device's from its first t0 to this t0. They differ by the
+    change in request latency, so a small absolute allowance is unavoidable. My first value was
+    `timing_slack_s` (1 s ≈ 14.6 Wh). The F3 gateway test caught that it let a device over-claim
+    ~30% on a session's first voucher. It is now `merchant_timing_allowance_s` = 0.25 s (≈ 3.66 Wh),
+    a profile setting. Measured hold round trips were 36–62 ms (smoke test v3-S1), and the honest
+    test with 20–200 ms latency variation passes, but a WiFi latency spike above ~0.25 s on an early
+    voucher would be a false `meter_mismatch`. E2 will show whether 0.25 s holds.
+  - **Residual (author asked for it to be logged).** An honest-looking device can systematically
+    over-claim up to **1.1% of session energy plus 3.66 Wh per session** without the merchant
+    refusing. At the ev_charging price (1.4e14 wei/kWh), 3.66 Wh = 5.1e11 wei. A device and gateway
+    that **collude** can add up to the 2 s clock-skew window (the gateway delays the current request,
+    which lengthens the merchant's window), i.e. ≤ (2 + 0.25) s × max rate ≈ 33 Wh per voucher in the
+    worst case. That is paid to the merchant's payout, so it overcharges the funder; the gateway's
+    F2 rate limit still bounds the total.
+- **H — the merchant starts sessions itself (author's change).** On the first countersign request for
+  a new sessionId, the session starts at the merchant's own clock minus one nominal tick (the device's
+  first reading covers one tick). Request models forbid extra fields, so a top-level `sessionStart` is
+  rejected (422), and anything start-like inside `service` is ignored. Tests:
+  `test_gateway_supplied_session_start_is_rejected_at_top_level` and
+  `test_session_start_inside_service_fields_is_ignored`. A gateway that delays the first request
+  moves the start later, which makes the merchant refuse
+  (`test_a_delayed_first_request_only_makes_the_merchant_refuse`); it can cost a payment, never buy
+  an over-signature. Clock check: |device t0 − merchant clock| ≤ 2 s (`clock_skew`). A resubmission
+  (same nonce and content) returns the stored signature without a new reading or clock check, which
+  channel-mode `close` needs.
+- **I — flow Pi → gateway → merchant → chain.** The gateway asks `POST /countersign` for every voucher,
+  held ones included, after the device signature and the F2 policy check. It records the voucher in
+  its policy only after the merchant signed (two-phase; see `docs/ai_errors.md` #12). In service mode
+  (`MERCHANT_URL`) the gateway refuses a device-supplied `sigMerchant` (`merchant_sig_from_device`).
+  `RelayerConfig.from_env` refuses to start without `MERCHANT_URL` unless
+  `GATEWAY_MERCHANT_MODE=device_supplied` is set explicitly, and a gateway with a bad env serves 503
+  on every route instead of falling back. The merchant service answers only `MERCHANT_ALLOWED_IPS`
+  (IPs/CIDRs; mTLS in F4). Deployment: `deploy/merchant.service` (User=merchant, hardened),
+  `deploy/merchant.env.example`, `deploy/merchant-requirements.txt`, commands in
+  `docs/merchant-deploy.md`. The device refuses to start if `MERCHANT_PRIVATE_KEY` is in its
+  environment, and no device code reads it (static test).
+  - The merchant has no chain access, so it accepts a channel's first baseline as claimed. The
+    gateway's F2 policy checks that baseline against the contract's `paid`.
+  - `POST /consent`: the merchant signs OpenTerms with its own payout (from config, never the
+    request) and its own deadline (clock + TTL). `scripts/m2_setup.py` and `concurrency.py setup` use
+    it and refuse a payout or contract that differs from what they expect.
+- **J — lab scripts.**
+  - `scripts/h2_live.py` **keeps the merchant key on the gateway PC on purpose**, to simulate
+    gateway+merchant collusion. It reads the key from its own gitignored `.env.attack-sim`, says so in
+    its header and output, and its rows are `merchant_location = gateway_pc_attack_sim`.
+  - **Changed from my proposal:** `experiments/e1_onchain.py` does **not** ask the merchant service to
+    sign. A "sign this" endpoint would bypass the meter check that F3 exists for. E1 measures contract
+    gas, which does not depend on whose keys sign, so it now uses a throwaway merchant key generated in
+    memory, like its throwaway device (`merchant_location = throwaway_key_in_script`).
+  - `scripts/e2e_m1.py` (M1, one machine, local anvil) is marked legacy and runs its gateway with
+    `GATEWAY_MERCHANT_MODE=device_supplied`.
+  - The CSVs gained `merchant_location` and `merchant_ms` (gateway → merchant round trip, for E2's
+    `t_merchant_rtt`).
+- **No `--legacy-merchant` flag**, as decided at F0: v2 behaviour is reproduced from the
+  `results-v2` tag.

@@ -1184,3 +1184,54 @@ Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
   the 4 wei paid). Gateway balance 315,468,394,101,016 → 296,823,926,312,322 wei.
 - Not yet done for E1: Ethereum Sepolia controls and the EUR table (`experiments/costs.py` rerun on mainnet
   state with v3) belong to the E1 report step.
+
+## Smoke test v3-S1 — Pi on the F2 + token-bucket code, Base Sepolia settle path (2026-12-01)
+Not a reported condition (n = 10 < 30, uncontrolled governor). It checks that the F2 policy does not
+reject an honest Pi under real network timing.
+- Code **748c171** on both machines. The Pi was moved from `548892d` (`develop`) to a detached
+  `748c171` with a git bundle; nothing was pushed.
+- No-cost part:
+  - Pi device + shared tests: **91/91 passed**.
+  - `AgentConfig.from_env()` against the Pi's real `.env` **refuses** it: `PRICE_WEI_PER_KWH=1.4e12`
+    disagrees with the default profile `ev_charging`. That is F2-E working as intended. With
+    `SERVICE_PROFILE=ev_charging_scaled` it loads (price 1.4e12).
+  - Through a gateway on the laptop (local anvil, policy on, submit off), the Pi sent 5 held vouchers
+    back to back. All were accepted (`held`, profile `ev_charging_scaled`), round trip 36–62 ms over
+    WiFi. A 30-minute-energy voucher got **HTTP 422 `implausible_rate`**.
+- Settle part, Base Sepolia, WiFi, publicnode RPC:
+  - v3 contract `0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8`; new channel
+    `0x69af732caC97151F7bE06C2DeF0E84F222D420D2` for the Pi (`0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8`),
+    opened in [0x2b8b…6087](https://sepolia.basescan.org/tx/0x2b8b9901dd3c5d9bdd7f2d3c6eda40dcb7b0d659c09adebc649a48e726636087)
+    (178,868 gas). Deposit 2e12 wei; payout `0x24744b1a9e9A195704a59AA74186829338df61d5`.
+  - Gateway: policy on, `GATEWAY_SERVICE_PROFILE=ev_charging_scaled`. Pi overlay `.env.base-sepolia`
+    (temporary, removed afterwards).
+  - `device/run_batch.py --n 10 --expect-iface wlan0 --gap 2-4 s` was run directly. `runner.py`
+    refused because the Pi's `eth0` had no carrier (cable unplugged) and it needs both links to
+    switch. Rows were written with the runner's columns.
+  - Data: `experiments/results/v3_smoke/v3smoke_base-sepolia_wifi_20261201T114419Z-e1f646.csv`.
+  - Conditions: WiFi powersave `disable`, **governor `ondemand`** (reset by the reboot; setting it
+    needs sudo beyond `nmcli`).
+- **Result: 10/10 settled, 0 policy rejections.** Latency `t4 − t0`: mean 897.0 ms, median 922.5,
+  min 700.2, max 1175.2 (n = 10). Gas: first settle (creates the payout account) 137,145; the other
+  nine 77,909–77,957.
+- **Cost:** 11 transactions (1 open + 10 settles).
+
+  | item | wei |
+  |---|---|
+  | open fee | 1,867,912,720,114 |
+  | settle fees | 19,743,038,347,100 |
+  | — of which L1 data fee | 14,711,210,347,100 (≈1.47e12 per settle) |
+  | **total fees** | **21,610,951,067,214** |
+  | deposit | 2,000,000,000,000 (756,233,800,000 paid to payout; rest still in the open channel) |
+
+  Gateway balance 296,823,926,312,322 → 273,212,975,245,108 wei.
+- Today Base's L1 data fee per settle was ≈1.47e12 wei, about 770× E1's ≈1.9e9 (2026-11-30). My
+  pre-run estimate (≈6e12 in fees) used E1's L1 fee and was ~3.6× too low. Gas units are unchanged;
+  this is why the thesis reports gas, and EUR only for one pinned date.
+- Channel ids repeat across deployments: the id is keccak(device, gateway, merchant, index) without the
+  contract address, so this channel's id equals the Pi's v2 channel on `0xb746…4bF9`. Signatures are
+  still bound to the contract (EIP-712 domain), so it is harmless, but a CSV must always be read
+  together with its `contract` column.
+- Settle tx hashes (blocks 66017980–66018163): all 10 are in the CSV `txHash` column; first
+  `0x1f6c67dc66605cec84b9c310bcb33bef1e7a342306cb27d8dcf3c28b7ea4db6f`, last
+  `0xe4b9e3e62644de8fe5451ad3a75b2440d810c89fe5d3c327d56b01bbf96e6597`.

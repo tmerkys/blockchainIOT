@@ -44,7 +44,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
         sys.path.insert(0, str(_path))
 
 from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
-from run_tick import load_env, merchant_countersigner, ms  # noqa: E402
+from run_tick import load_env, ms  # noqa: E402
 from transport.http_client import GatewayError, HttpTransport  # noqa: E402
 
 PER_TICK_SETTLE_GAS = 75_029
@@ -150,16 +150,12 @@ def main(argv: list[str] | None = None) -> int:
 
     env = load_env()
     gateway_url = env.get("GATEWAY_URL")
-    merchant_key = env.get("MERCHANT_PRIVATE_KEY")
-    if not gateway_url or not merchant_key:
-        raise SystemExit("device .env needs GATEWAY_URL and MERCHANT_PRIVATE_KEY")
+    if not gateway_url:
+        raise SystemExit("device .env needs GATEWAY_URL")
 
     config = AgentConfig.from_env()
     account = load_account()
-    countersign, merchant_address = merchant_countersigner(
-        merchant_key, config.chain_id, config.verifying_contract
-    )
-    transport = HttpTransport(gateway_url, countersign=countersign)
+    transport = HttpTransport(gateway_url)  # v3 F3: the merchant service countersigns
 
     print("=== 1. channel ===================================================")
     print(f"  device           {account.address}")
@@ -182,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     deposit, paid = int(state["deposit"]), int(state["paid"])
     print(f"  deposit          {deposit:,} wei")
     print(f"  already paid     {paid:,} wei   (headroom {deposit - paid:,} wei)")
-    print(f"  merchant         {merchant_address}")
+    print("  merchant         its own service, asked by the gateway (v3 F3)")
 
     agent = DeviceAgent(account=account, config=config, transport=transport)
     agent.resume_from(paid=paid, nonce=int(state["nonce"]))

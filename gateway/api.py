@@ -305,7 +305,27 @@ def _register_pipelined_voucher(app: FastAPI) -> None:
         return result
 
 
-app = create_app()
+def _misconfigured_app(error: Exception) -> FastAPI:
+    """v3: a gateway whose environment is invalid (e.g. no MERCHANT_URL) must not run
+    silently in a weaker mode. It answers every route, /health included, with 503
+    and the reason, so the runner's preflight refuses to start a session."""
+    bad = FastAPI(title="IoT L2 Micropayments - Gateway (misconfigured)")
+    reason = str(error)
+    log.error("gateway misconfigured: %s", reason)
+
+    @bad.api_route("/{path:path}", methods=["GET", "POST"])
+    async def _all(path: str) -> JSONResponse:
+        return JSONResponse(status_code=HTTP_UNAVAILABLE,
+                            content={"status": "misconfigured", "accepted": False, "submitted": False,
+                                     "reason": reason})
+
+    return bad
+
+
+try:
+    app = create_app()
+except ValueError as _exc:  # bad env: refuse loudly instead of falling back
+    app = _misconfigured_app(_exc)
 
 
 if __name__ == "__main__":

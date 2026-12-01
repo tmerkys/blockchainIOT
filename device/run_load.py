@@ -9,7 +9,7 @@ the Pi for a measurement session (so every voucher is still signed on the real
 device hardware; the K processes share the Pi's 4 cores), or locally on the
 laptop for a smoke test against anvil. Each process is one device with its
 own key, its own channel and its own overlay env file; they share the Pi's
-base `.env` only for `GATEWAY_URL` and the merchant countersigning key.
+base `.env` only for `GATEWAY_URL` (v3 F3: no merchant key on the device).
 
 Same contract as `run_batch.py`, whose record builder it reuses: one JSON
 line per run on stdout, flushed; humans on stderr; a `.jsonl` backup. The
@@ -106,13 +106,9 @@ def main(argv: list[str] | None = None) -> int:
     gateway_host = urlparse(gateway_url).hostname or ""
     config = AgentConfig.from_env()
     account = load_account()
-    from run_tick import merchant_countersigner  # same import run_batch uses
-
-    countersign, _ = merchant_countersigner(
-        os.environ["MERCHANT_PRIVATE_KEY"], config.chain_id, config.verifying_contract
-    )
-    countersign = CpuTimedCountersign(countersign)
-    transport = HttpTransport(gateway_url, countersign=countersign, timeout=args.timeout)
+    # v3 F3: the merchant service countersigns, asked by the gateway (column stays, 0).
+    countersign = CpuTimedCountersign(None)
+    transport = HttpTransport(gateway_url, timeout=args.timeout)
 
     state = transport.channel_state(config.channel)
     if not state.get("exists") or state.get("closed"):

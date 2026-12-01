@@ -19,8 +19,10 @@ transaction AND funds both channels.
 As little testnet ETH as possible: deposits are 10 wei, payments 1-3 wei; the cost
 is gas only (execution + Base's L1 data fee). The device key is a throwaway made
 in memory for this run (E1 measures gas, not the Pi); it is never saved or
-printed. The merchant signs the OpenTerms consent and the vouchers with
-MERCHANT_PRIVATE_KEY from `.env`; no key is ever printed.
+printed. v3 F3: the merchant is a throwaway too — E1 measures the contract's gas,
+which does not depend on whose keys sign, and the real merchant key must never be
+on this PC (a "sign anything" endpoint on the merchant service would defeat its
+meter check). The payout is still the real PAYOUT_ADDRESS. No key is printed.
 
 Output: experiments/results/e1_<chain>_<utc>.csv, one row per transaction, written
 as each receipt arrives (a failure mid-way keeps the rows already mined).
@@ -66,8 +68,9 @@ DEPLOY_GAS_ESTIMATE = 2_300_000
 FIELDS = [
     "session", "label", "chain", "chainId", "rpcHost", "commit", "dirty", "contract", "channel",
     "txHash", "blockNumber", "status", "gasUsed", "effectiveGasPrice", "l1Fee", "l1GasUsed",
-    "l1GasPrice", "calldataBytes", "payout", "utc", "profile",
+    "l1GasPrice", "calldataBytes", "payout", "utc", "profile", "merchant_location",
 ]
+MERCHANT_LOCATION = "throwaway_key_in_script"  # v3 F3-J column
 PROFILE = "n/a"  # contract lifecycle only: no service, no gateway policy (F2-E column kept for uniformity)
 
 
@@ -87,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     env = load_env(args.env_file)
-    rpc_url, gateway_key, merchant_key = require(env, "RPC_URL", "GATEWAY_PRIVATE_KEY", "MERCHANT_PRIVATE_KEY")
+    rpc_url, gateway_key = require(env, "RPC_URL", "GATEWAY_PRIVATE_KEY")
     payout = env_address(env, "PAYOUT_ADDRESS")  # validated before any use: never echoes the value
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 30}))
     chain_id = w3.eth.chain_id
@@ -96,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     chain = TESTNETS[chain_id]
 
     gateway = Account.from_key(gateway_key)
-    merchant = Account.from_key(merchant_key)
+    merchant = Account.from_key(secrets.token_bytes(32))  # throwaway (v3 F3), in memory only
     device = Account.from_key(secrets.token_bytes(32))  # throwaway, in memory only
     if payout in {gateway.address, merchant.address, device.address}:
         raise SystemExit("PAYOUT_ADDRESS must be a separate wallet, not a signer")
@@ -120,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
     print("=== E1 preflight =================================================")
     print(f"  chain     {chain} ({chain_id}) via {rpc_host(rpc_url)}")
     print(f"  gateway   {gateway.address}  balance {balance:,} wei  (sends + funds)")
-    print(f"  merchant  {merchant.address}  (signs only)")
+    print(f"  merchant  {merchant.address}  (throwaway, this run only; signs only)")
     print(f"  payout    {payout}  balance {payout_balance:,} wei")
     print(f"  device    {device.address}  (throwaway, this run only)")
     print(f"  plan      deploy + {len(planned)} calls, ~{gas_total:,} gas, deposits 2 x {DEPOSIT_WEI} wei")
@@ -159,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
                 "l1Fee": receipt_int(receipt.get("l1Fee")), "l1GasUsed": receipt_int(receipt.get("l1GasUsed")),
                 "l1GasPrice": receipt_int(receipt.get("l1GasPrice")),
                 "calldataBytes": len(bytes(tx["input"])), "payout": payout, "profile": PROFILE,
+                "merchant_location": MERCHANT_LOCATION,
                 "utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             })
             fh.flush()

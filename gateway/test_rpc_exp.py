@@ -39,10 +39,12 @@ def client():
 
 
 def test_from_env_reads_rpc_url_and_block_timestamp_switch():
-    cfg = RelayerConfig.from_env({"RPC_URL": URL, "PAYMENT_CHANNEL_ADDRESS": PAYMENT_CHANNEL})
+    cfg = RelayerConfig.from_env({"RPC_URL": URL, "PAYMENT_CHANNEL_ADDRESS": PAYMENT_CHANNEL,
+                                  "GATEWAY_MERCHANT_MODE": "device_supplied"})
     assert cfg.rpc_url == URL and cfg.record_block_timestamp is True
     cfg = RelayerConfig.from_env({"RPC_URL": URL, "RECORD_BLOCK_TIMESTAMP": "0",
-                                  "PAYMENT_CHANNEL_ADDRESS": PAYMENT_CHANNEL})
+                                  "PAYMENT_CHANNEL_ADDRESS": PAYMENT_CHANNEL,
+                                  "GATEWAY_MERCHANT_MODE": "device_supplied"})
     assert cfg.record_block_timestamp is False
 
 

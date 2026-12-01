@@ -76,7 +76,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
         sys.path.insert(0, str(_path))
 
 from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
-from run_tick import load_env, merchant_countersigner  # noqa: E402
+from run_tick import load_env  # noqa: E402
 from transport.http_client import DeviceMarks, GatewayError, HttpTransport  # noqa: E402
 
 LOG_DIR = _HERE.parent / "experiments" / "device_log"
@@ -189,6 +189,9 @@ def build_record(
         "headAtReceipt": result.get("headAtReceipt"),
         # v3 F2-E: the service profile the voucher was priced and checked under.
         "profile": profile,
+        # v3 F3: where the countersigning merchant ran, and the gateway->merchant round trip.
+        "merchant_location": result.get("merchantLocation"),
+        "merchant_ms": result.get("merchantMs"),
     }
 
 
@@ -244,11 +247,10 @@ def main(argv: list[str] | None = None) -> int:
     gateway_host = urlparse(gateway_url).hostname or ""
     config = AgentConfig.from_env()
     account = load_account()
-    countersign, _ = merchant_countersigner(
-        env["MERCHANT_PRIVATE_KEY"], config.chain_id, config.verifying_contract
-    )
-    countersign = CpuTimedCountersign(countersign)
-    transport = HttpTransport(gateway_url, countersign=countersign, timeout=args.timeout)
+    # v3 F3: no countersigning here; the merchant service does it, asked by the
+    # gateway. The wrapper stays so `cpu_countersign_ms` keeps its column (0).
+    countersign = CpuTimedCountersign(None)
+    transport = HttpTransport(gateway_url, timeout=args.timeout)
 
     state = transport.channel_state(config.channel)
     if not state.get("exists") or state.get("closed"):
