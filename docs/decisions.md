@@ -465,3 +465,69 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   Alternative: rebuild channel totals from the chain (`paid`) on startup. That is insufficient,
   because held vouchers never reach the chain.
 - **Thesis:** a limitation of the prototype (`docs/report_v3.md`, section 9), not of the design.
+
+## v3.1 G1 — profile `toll` (author's answers, 2026-12-02)
+
+- **Same contract, same Voucher.** No change under `contracts/` (`git diff results-v3 -- contracts` is
+  empty); a toll session settles and closes on the v3 PaymentChannel (`e2e/test_toll_anvil.py`).
+- **New simulator kinds, rate limit set directly (author's answer 1).** `config/service_profiles.json`
+  gains `simulator.kind`: `kwh_meter` (ev, unchanged) and `segment_counter` (toll); `sensor_sampler` and
+  `request_counter` follow in G2/G3. A kind other than `kwh_meter` must set `max_units_per_second` (the
+  gateway's limit) and `merchant_allowance_units` directly; ev_charging still derives both, so its values
+  and behaviour are unchanged (all 278 pre-existing tests pass untouched). The profile loader refuses a
+  direct limit below the honest maximum (rate × (1 + jitter) × (1 + meter_noise)), since every honest
+  session would then be `implausible_rate`.
+  - `segment_counter` reuses the shared rate model (`shared/charger.py`): the "power" is the speed in km/h
+    and a unit is a segment (units per display unit = segments per km). Device and operator integrate the
+    same seeded road model on their own clocks with their own gain, exactly like the charger.
+  - **Tick = segment boundary crossed (author's G1 review).** The device is a simulated odometer
+    (`device/sensor.SegmentCounter`): it integrates the road model on its own clock from the session start,
+    applies its own gain, and reports floor(distance / 100 m) as the cumulative count; a tick fires when that
+    count goes up (`tick()` waits for the next boundary). My first version ticked every 4 s and billed
+    ≥ 1 segment per tick (the kWh meter's F2-D floor), which over-billed ≈ 2 % whenever the vehicle drove
+    below 90 km/h, a systematic overpayment (`docs/ai_errors.md` #35). Now the count is exactly
+    floor(odometer): with counter error off it equals floor(true distance) at every tick, and with the
+    operator also error-free the gap is ≤ 1 segment and does not grow over 30-minute trips at 70, 90 and
+    125 km/h (`device/test_meter_toll.py`). `tick_seconds` (100 m at 90 km/h = 4 s) is only the nominal
+    interval: pacing, display, and the operator's "one nominal segment before the first request" anchor.
+  - Toll values: 100 m segments, nominal 90 km/h ±5 %, limit 130 km/h = 0.3611 segments/s, bucket 30 s
+    (10.8 segments), `meter_noise` 0.02 (±1 segment per 50) on BOTH counters.
+  - **Tolerance, same rule as ev_charging (author's point 2).** Each counter's gain error is fixed per session
+    and drawn from ±`meter_noise`, on the device (`SegmentCounter`, `meter_noise` from the profile) and on the
+    operator (`merchant/meter.py`). The two can sit at opposite ends, so
+    `meter_tolerance = 2 × meter_noise × 1.1` (10 % margin): ev_charging 2 × 0.5 % × 1.1 = 1.1 %, toll
+    2 × 2 % × 1.1 = 4.4 %. The operator countersigns iff
+    |device total − operator total| ≤ meter_tolerance × operator total + `merchant_allowance_units`.
+    With the odometer tick the honest gap is smaller than with the fixed tick; **4.4 % is kept anyway**, it is
+    derived from the stated counter error, not tuned to the measured gap.
+  - **Price:** 4e12 wei per segment (configurable). Illustrative only, at the thesis rate
+    (2,228.86 EUR/ETH, as in `experiments/analysis/v3_table27.csv`): 4e12 wei = €0.0089 per 100 m
+    (€0.089/km). For G4 a `toll_scaled` profile may lower it; it must carry "scaled" in its id and in every
+    CSV row.
+- **serviceRef deviates from the spec formula (author's answer 2).** Spec: `keccak256(sessionId ‖
+  segmentId ‖ timestamp)`. Implemented: `segmentId` **is the cumulative segment count** of the session and
+  must equal `cumulativeUnits` (scheme `session_segment_timestamp_v1`, byte layout of the v2 scheme). Reason:
+  the gateway and the operator check the plaintext units against their limits and their own count; only if
+  the hash covers the cumulative count are those plaintext units bound to what the device signed. A
+  `segmentId` that differs from the count is `serviceRef_mismatch`. The byte layout equals ev's; which scheme
+  a serviceRef uses follows from the profile, fixed per gateway, merchant and channel.
+- **Merchant allowance in whole units, minimum 1 (design point accepted).** The ev allowance is 0.25 s of the
+  max rate; for toll that is 0.09 segments. Early in a trip an honest OBU and the operator differ by one
+  segment (both counters floor with their own gain, and the operator's window starts one nominal segment
+  before its first request, not at the OBU's session start), so the ev rule would refuse honest
+  vouchers (`test_honest_counts_differ_by_one_segment_early_which_is_why_the_allowance_is_whole_units`).
+  `merchant_allowance_units` (integer ≥ 1, checked at load) replaces it for counter kinds. The operator's
+  reading is floored (`COUNTER_KINDS`): a counter reports whole segments.
+- **Burst (design point accepted).** The token bucket is unchanged, so speeding is refused only once the
+  bucket is spent, not on the first voucher. Unit-level times at 160 km/h: ≈ 13.5 s from a fresh channel
+  (bucket starts at slack_s = 5 s of 130 km/h = 1.8 segments), ≈ 121.5 s after the channel idled (full
+  30 s bucket); at 135 km/h ≈ 707 s (`gateway/test_policy_toll.py`, simulated clocks). A smaller bucket
+  appears only in `test_unit_test_only_bucket_refuses_speeding_sooner`, labelled as such; the live profile
+  keeps 30 s. Live P3 over-rate trials (author): 160 km/h only, a fresh-channel case and a full-bucket case,
+  each run until `implausible_rate`, reporting the time to rejection; no 135 km/h live run.
+- **Run scripts:** `--power-kw` / `--tick-seconds` now default to the profile's values (`None`), so a toll
+  run needs no kW flags; an explicit value that disagrees with the profile is still refused. For ev the
+  defaults equal the old ones (50 kW, 2 s).
+- **Local end-to-end rig** (`e2e/anvil_rig.py`, reused by G2/G3): anvil, the v3 artifact, fresh random keys
+  funded with `anvil_setBalance` (never anvil's dev keys), the real gateway app with `submit` on, the real
+  merchant app and the real device agent, in real time; HTTP in-process (TLS is covered by `shared/test_tls.py`).

@@ -119,8 +119,10 @@ def _orders(ratio: float) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M4: N ticks off-chain, one settlement.")
     parser.add_argument("--ticks", type=int, default=200, help="service ticks to accumulate")
-    parser.add_argument("--power-kw", type=float, default=50.0, help="nominal charger power")
-    parser.add_argument("--tick-seconds", type=float, default=2.0, help="metering interval")
+    parser.add_argument("--power-kw", type=float, default=None,
+                        help="nominal charger power (default: the service profile's)")
+    parser.add_argument("--tick-seconds", type=float, default=None,
+                        help="metering interval (default: the service profile's)")
     parser.add_argument("--seed", type=int, default=None, help="meter seed, for a repeatable run")
     parser.add_argument(
         "--realtime",
@@ -222,7 +224,7 @@ def main(argv: list[str] | None = None) -> int:
     session = meter.start_session()
     print(f"  session          {session}")
     if args.realtime:
-        print(f"  pacing           realtime, ~{args.ticks * args.tick_seconds / 60:.1f} min")
+        print(f"  pacing           realtime, ~{args.ticks * meter.tick_seconds / 60:.1f} min")
 
     signing_ns: list[int] = []
     hold_rtt_ns: list[int] = []

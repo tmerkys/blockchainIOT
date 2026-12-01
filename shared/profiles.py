@@ -45,9 +45,42 @@ def _session_cumulative_timestamp_v2(fields: dict[str, Any]) -> bytes:
     return keccak(keccak(text=session_id) + units.to_bytes(32, "big") + ts.to_bytes(8, "big"))
 
 
+def _session_segment_timestamp_v1(fields: dict[str, Any]) -> bytes:
+    """toll (v3.1 G1): keccak256(keccak256(sessionId) ‖ segmentId:uint256 ‖ timestamp:uint64).
+
+    `segmentId` is the CUMULATIVE segment count of the session, the same number as
+    `cumulativeUnits`, and must equal it. The spec's formula names a segment id;
+    making it the cumulative count binds the plaintext units the gateway and the
+    operator check to the device-signed voucher (docs/decisions.md, G1). The byte
+    layout is the v2 one; the profile (one per gateway, merchant and channel) says
+    which scheme a serviceRef was built with.
+    """
+    if "segmentId" not in fields:
+        raise ValueError("segmentId missing")
+    if int(fields["segmentId"]) != int(fields["cumulativeUnits"]):
+        raise ValueError("segmentId must equal cumulativeUnits (the cumulative segment count)")
+    return _session_cumulative_timestamp_v2(fields)
+
+
 SERVICE_REF_SCHEMES: dict[str, Callable[[dict[str, Any]], bytes]] = {
     "session_cumulative_timestamp_v2": _session_cumulative_timestamp_v2,
+    "session_segment_timestamp_v1": _session_segment_timestamp_v1,
 }
+
+# Plaintext fields a scheme needs on the wire besides sessionId/cumulativeUnits/timestamp,
+# as a function of the cumulative units. Empty for v2, so ev_charging's wire is unchanged.
+SERVICE_REF_EXTRAS: dict[str, Callable[[int], dict[str, Any]]] = {
+    "session_cumulative_timestamp_v2": lambda units: {},
+    "session_segment_timestamp_v1": lambda units: {"segmentId": units},
+}
+
+SIMULATOR_KINDS = ("kwh_meter", "segment_counter")
+"""kwh_meter: EV charger (v3). segment_counter: road segments at a vehicle speed (v3.1 G1).
+Both are a rate model that `shared/charger.py` integrates: a rate in display units per
+hour (kW, or km/h) times units per display unit (mWh per kWh, or segments per km)."""
+
+COUNTER_KINDS = ("segment_counter",)
+"""Kinds whose attestor counts whole units: its reading is floored (a counter, not a meter)."""
 
 
 # --- profile -------------------------------------------------------------------
@@ -64,6 +97,13 @@ class Simulator:
     bucket_s: float = 0.1
     meter_noise: float = 0.005
     """Each meter's fixed gain error per session is drawn from ±meter_noise."""
+    segment_m: float | None = None
+    """segment_counter only: segment length. `power_kw` then holds the speed in km/h."""
+
+    @property
+    def rate_per_hour(self) -> float:
+        """Nominal rate in display units per hour: kW (kwh_meter) or km/h (segment_counter)."""
+        return self.power_kw
 
     def charger(self, units_per_kwh: int = 1_000_000):
         """The shared physical model (`shared/charger.py`) this profile describes."""
@@ -97,6 +137,9 @@ class ServiceProfile:
     merchant_timing_allowance_s: float
     window: Window | None
     first_signer: str
+    # v3.1: set directly in the profile for the non-kWh kinds (ev_charging derives both).
+    max_units_per_second_set: float | None = None
+    merchant_allowance_units: int | None = None
 
     # -- pricing --
 
@@ -115,7 +158,16 @@ class ServiceProfile:
     def max_units_per_second(self) -> float:
         """Largest rate an honest meter can report: rated power at the charger's
         largest upward variation, read by a meter at its largest upward gain error
-        (F3: meter_noise). All derived from the simulator block, nothing hard-coded."""
+        (F3: meter_noise). All derived from the simulator block, nothing hard-coded.
+        v3.1: a profile may set it directly (`max_units_per_second`), e.g. toll's legal
+        maximum speed; it must then be at least the honest maximum (checked at load)."""
+        if self.max_units_per_second_set is not None:
+            return self.max_units_per_second_set
+        return self.honest_max_units_per_second
+
+    @property
+    def honest_max_units_per_second(self) -> float:
+        """The derived rate above: the most an honest device can report."""
         s = self.simulator
         return s.power_kw * (1 + s.jitter) * (1 + s.meter_noise) * self.units_per_display_unit / SECONDS_PER_HOUR
 
@@ -134,8 +186,22 @@ class ServiceProfile:
         between the session's first voucher and this one. `merchant_timing_allowance_s`
         of max-rate energy (0.25 s for ev_charging; measured hold round trips were
         36-62 ms, smoke test v3-S1). Deliberately NOT `timing_slack_s` (1 s): that let
-        a device over-claim ~half a tick on a session's first voucher."""
+        a device over-claim ~half a tick on a session's first voucher.
+        v3.1: profiles that count whole units set `merchant_allowance_units` (>= 1)
+        instead: 0.25 s at 130 km/h is 0.09 segments, so an honest one-segment
+        difference would be refused (docs/decisions.md, G1)."""
+        if self.merchant_allowance_units is not None:
+            return float(self.merchant_allowance_units)
         return self.max_units_per_second * self.merchant_timing_allowance_s
+
+    @property
+    def counter(self) -> bool:
+        """True if the attestor counts whole units (its reading is floored)."""
+        return self.simulator.kind in COUNTER_KINDS
+
+    def service_extras(self, cumulative_units: int) -> dict[str, Any]:
+        """Scheme-specific plaintext fields the device sends next to the voucher."""
+        return SERVICE_REF_EXTRAS[self.service_ref_scheme](cumulative_units)
 
     def charger(self):
         return self.simulator.charger(self.units_per_display_unit)
@@ -158,12 +224,28 @@ class ServiceProfile:
 
 def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
     sim = raw["simulator"]
+    kind = sim["kind"]
+    if kind not in SIMULATOR_KINDS:
+        raise ValueError(f"profile {pid}: unknown simulator kind {kind!r}")
+    if kind == "segment_counter":
+        # A tick is one segment passed at the nominal speed (100 m at 90 km/h -> 4 s), so
+        # the speed sets both the rate model and the tick. The rate model then counts
+        # segments: km/h x (1000 / segment_m) segments per km.
+        speed, seg = float(sim["speed_kmh"]), float(sim["segment_m"])
+        if speed <= 0 or seg <= 0:
+            raise ValueError(f"profile {pid}: bad speed_kmh / segment_m")
+        if int(raw["units_per_display_unit"]) * seg != 1000:
+            raise ValueError(f"profile {pid}: units_per_display_unit must be 1000 / segment_m (segments per km)")
+        rate, tick = speed, seg / 1000 / speed * SECONDS_PER_HOUR
+    else:
+        rate, tick, seg = float(sim["power_kw"]), float(sim["tick_seconds"]), None
     simulator = Simulator(
-        kind=sim["kind"], power_kw=float(sim["power_kw"]),
-        tick_seconds=float(sim["tick_seconds"]), jitter=float(sim["jitter"]),
+        kind=kind, power_kw=rate,
+        tick_seconds=tick, jitter=float(sim["jitter"]),
         charger_seed=str(sim.get("charger_seed", "magis-charger-v3")),
         bucket_s=float(sim.get("bucket_s", 0.1)),
         meter_noise=float(sim.get("meter_noise", 0.005)),
+        segment_m=seg,
     )
     if simulator.power_kw <= 0 or simulator.tick_seconds <= 0 or not 0 <= simulator.jitter < 1:
         raise ValueError(f"profile {pid}: bad simulator parameters")
@@ -185,13 +267,27 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
     window = Window(float(win["window_s"]), int(win["max_wei"])) if win else None
     if raw.get("first_signer") not in ("buyer", "seller"):
         raise ValueError(f"profile {pid}: first_signer must be buyer or seller")
-    return ServiceProfile(
+    max_ups = raw.get("max_units_per_second")
+    allowance_units = raw.get("merchant_allowance_units")
+    if kind != "kwh_meter" and (max_ups is None or allowance_units is None):
+        raise ValueError(f"profile {pid}: {kind} needs max_units_per_second and merchant_allowance_units set directly")
+    if allowance_units is not None and (int(allowance_units) != allowance_units or allowance_units < 1):
+        raise ValueError(f"profile {pid}: merchant_allowance_units must be a whole number >= 1")
+    profile = ServiceProfile(
         id=pid, unit=raw["unit"], units_per_display_unit=int(raw["units_per_display_unit"]),
         price_wei=wei, price_per_units=per, service_ref_scheme=raw["service_ref"],
         simulator=simulator, timing_slack_s=float(raw.get("timing_slack_s", 1.0)), burst_capacity_s=burst,
         merchant_timing_allowance_s=float(raw.get("merchant_timing_allowance_s", 0.25)),
         window=window, first_signer=raw["first_signer"],
+        max_units_per_second_set=None if max_ups is None else float(max_ups),
+        merchant_allowance_units=None if allowance_units is None else int(allowance_units),
     )
+    if max_ups is not None and profile.max_units_per_second < profile.honest_max_units_per_second:
+        raise ValueError(
+            f"profile {pid}: max_units_per_second {max_ups} is below what an honest device can report "
+            f"({profile.honest_max_units_per_second:.4f}); every honest session would be implausible_rate"
+        )
+    return profile
 
 
 def load_profiles(path: Path | str | None = None) -> dict[str, ServiceProfile]:

@@ -91,8 +91,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=150.0)
     parser.add_argument("--max-consecutive-failures", type=int, default=5)
     parser.add_argument("--tag", default="load")
-    parser.add_argument("--power-kw", type=float, default=50.0)
-    parser.add_argument("--tick-seconds", type=float, default=2.0)
+    parser.add_argument("--power-kw", type=float, default=None, help="default: the service profile's")
+    parser.add_argument("--tick-seconds", type=float, default=None, help="default: the service profile's")
     parser.add_argument("--close-last", action="store_true",
                         help="send the last voucher as close() (teardown; refunds the deposit)")
     args = parser.parse_args(argv)

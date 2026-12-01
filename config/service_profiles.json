@@ -12,7 +12,11 @@
     "  slack_s = tick_seconds + timing_slack_s (the first voucher already carries one tick).",
     "burst_capacity_s: token-bucket cap, seconds of max-rate energy a channel can save up (idle cannot buy a burst).",
     "max_amount_per_window: optional {window_s, max_wei} budget per channel, gateway clock.",
-    "service_ref: the serviceRef scheme; session_cumulative_timestamp_v2 is the v2 format."
+    "service_ref: the serviceRef scheme; session_cumulative_timestamp_v2 is the v2 format.",
+    "v3.1 kinds other than kwh_meter set max_units_per_second (the gateway's limit) and",
+    "merchant_allowance_units (the attestor's absolute allowance, whole units >= 1) directly.",
+    "segment_counter: speed_kmh is the nominal speed, a tick is one segment passed (tick = segment_m / speed),",
+    "  units = segments, units_per_display_unit = segments per km; the operator's count is floored."
   ],
   "ev_charging": {
     "description": "EV charging, 50 kW charger, 2 s metering ticks (the v2 scenario).",
@@ -41,6 +45,22 @@
     "timing_slack_s": 1.0,
     "burst_capacity_s": 30.0,
     "merchant_timing_allowance_s": 0.25,
+    "max_amount_per_window": null,
+    "first_signer": "buyer"
+  },
+  "toll": {
+    "description": "Road toll (v3.1 G1): the on-board unit pays per 100 m segment; the toll operator counts segments with its own counter. Limit: 130 km/h.",
+    "unit": "segment",
+    "display_unit": "km",
+    "units_per_display_unit": 10,
+    "price": {"wei": 4000000000000, "per_units": 1},
+    "service_ref": "session_segment_timestamp_v1",
+    "simulator": {"kind": "segment_counter", "speed_kmh": 90.0, "segment_m": 100.0, "jitter": 0.05,
+                  "charger_seed": "magis-road-v3.1", "bucket_s": 0.1, "meter_noise": 0.02},
+    "max_units_per_second": 0.3611111111111111,
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "merchant_allowance_units": 1,
     "max_amount_per_window": null,
     "first_signer": "buyer"
   }

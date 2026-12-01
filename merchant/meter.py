@@ -15,6 +15,7 @@ makes the merchant refuse, never overpay.
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 from dataclasses import dataclass
@@ -62,6 +63,9 @@ class MerchantMeter:
             if now > s.t_last:
                 s.exact_units += self.charger.energy_units(s.t_last, now) * (1.0 + s.gain)
                 s.t_last = now
+            if self.profile.counter:
+                # v3.1 G1: a counter (toll operator's segment count) reports whole units.
+                return float(math.floor(s.exact_units))
             return s.exact_units
 
     def session_start(self, channel: str, session_id: str) -> float | None:

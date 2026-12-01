@@ -270,8 +270,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gap-min", type=float, default=2.0, help="min seconds between runs")
     parser.add_argument("--gap-max", type=float, default=4.0, help="max seconds between runs")
     parser.add_argument("--seed", type=int, default=None, help="seed for the gap schedule and meter")
-    parser.add_argument("--power-kw", type=float, default=50.0)
-    parser.add_argument("--tick-seconds", type=float, default=2.0)
+    parser.add_argument("--power-kw", type=float, default=None, help="default: the service profile's")
+    parser.add_argument("--tick-seconds", type=float, default=None, help="default: the service profile's")
     parser.add_argument(
         "--max-consecutive-failures",
         type=int,

@@ -180,8 +180,10 @@ def report(result: dict[str, Any], signed: Any, marks: DeviceMarks) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="One device tick, from the Pi (M2).")
-    parser.add_argument("--power-kw", type=float, default=50.0, help="nominal charger power")
-    parser.add_argument("--tick-seconds", type=float, default=2.0, help="metering interval")
+    parser.add_argument("--power-kw", type=float, default=None,
+                        help="nominal charger power (default: the service profile's)")
+    parser.add_argument("--tick-seconds", type=float, default=None,
+                        help="metering interval (default: the service profile's)")
     parser.add_argument("--seed", type=int, default=None, help="meter seed, for a repeatable run")
     parser.add_argument("--session", default=None, help="reuse a session id across runs")
     args = parser.parse_args(argv)
