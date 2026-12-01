@@ -130,7 +130,10 @@ project CA. Plain HTTP works only with an explicit legacy flag; there is no fall
 
 ```bash
 bash scripts/make_certs.sh --gateway-ip 192.168.32.54 --merchant-ip 192.168.32.65
-ls -l certs/            # keys are -rw------- ; certs/ is gitignored; ca.key never leaves this PC
+ls -l certs/            # certs/ is gitignored; ca.key never leaves this PC
+# Windows: chmod 600 has no effect on NTFS. Restrict the keys to your own account (PowerShell):
+#   icacls certs\*.key /inheritance:r /grant:r "$env:USERNAME:(R,W)" /grant:r "SYSTEM:(F)"
+# and check: (Get-Acl certs\ca.key).Access | ft IdentityReference,FileSystemRights
 git status --short certs/   # must print nothing
 ```
 

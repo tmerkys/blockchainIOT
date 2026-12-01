@@ -1282,3 +1282,54 @@ Sepolia.
   ≥ the claim.
 - Negative control: the last row's tx with a claimed amount 1 wei higher (756,233,800,001) →
   MISMATCH on both the `Settled` event and `paid` (756,233,800,000).
+
+## Smoke test v3-S3 — TLS + signed receipts on the Pi, hold path, no-cost (2026-12-01)
+Not a reported condition. No transactions: the smoke gateway ran with `GATEWAY_SUBMIT=0`.
+- Code: Pi and PC on **f182841** (F5). The PC also had the uncommitted `load_env` fix below; it
+  affects only how the smoke script reads overrides.
+- **Deployment verified independently first (F4):**
+  - Merchant (Pi, :8100): TLS 1.3 with **mTLS**. The gateway's client cert is accepted (LAN handshake
+    10.2 ms). Refused: no client cert, plain HTTP, a TLS 1.2-only client, a client trusting another
+    anchor. Journal: `Uvicorn running on https://0.0.0.0:8100` since 15:33.
+  - Gateway (PC, :8000): TLS 1.3. Plain HTTP and TLS 1.2 refused. `merchantLink` = mTLS / TLS 1.3.
+  - Pi: `~/magis/certs` is 700 and holds only `ca.pem`; `GATEWAY_URL` is https, `DEVICE_TLS_CA` and
+    `GATEWAY_ADDRESS` are set; the strict key grep is empty.
+  - Gaps found are listed below the results.
+- Setup: a separate smoke gateway on **:8001** (TLS 1.3, policy on, submit off, v3 contract
+  `0xA389…6ad8`, mTLS to the Pi merchant). The running :8000 gateway is on the v2 contract (see gaps).
+  Pi → :8001 over WiFi; channel `0x69af…20D2` (paid 756,233,800,000, nonce 10); profile
+  `ev_charging_scaled`; held vouchers 0.5 s apart.
+- **LAN TLS handshakes** (`measure_handshake`, probe connections):
+
+  | link | TCP connect | TLS 1.3 handshake |
+  |---|---|---|
+  | Pi → gateway | 8.4 ms | **8.1 ms** (9.0 ms on an earlier probe) |
+  | gateway → merchant (mTLS) | 25.5 ms | **10.1 ms** (10.2 / 14.2 ms on earlier probes) |
+
+- **Results: 10/10 honest held vouchers, every receipt `verified`** (txHash 0 = held), all over **one**
+  kept-alive TLS connection:
+  - device round trip: mean 50.0 ms (45.8–54.0);
+  - gateway → merchant (mTLS): mean 24.0 ms (22.4–26.0);
+  - gateway receipt signing: 4.8–6.8 ms;
+  - **`t_receipt_verify_ms` on the Pi: mean 19.707 ms (19.433–20.048).**
+- **A +10 Wh over-report** (117,930 vs the device meter's 107,930 mWh), on the hold path, got
+  **HTTP 422 `meter_mismatch`** (merchant journal: 10 × 200, 1 × 422).
+- **Finding: receipt verification costs ≈ 19.5 ms on the Pi** (20 recoveries timed in isolation:
+  19.50 ms each). Neither machine has `coincurve`, so `eth_account` uses its pure-Python secp256k1
+  backend; the same backend signs every device voucher (`signing_ms` in all v1/v2 data). This is
+  40% of the hold round trip, so E2 reports latency with and without it.
+- **Finding: the device's `load_env()` returned the file's values, ignoring environment overrides**
+  of `GATEWAY_URL` / `DEVICE_TLS_*` / `GATEWAY_ADDRESS` despite its docstring. The first attempt
+  therefore went to :8000. That gateway answered `GET /channel` with **503 "could not read channel"**:
+  a v3 gateway cannot decode the v2 contract's `channels()`. Fixed (uncommitted; regression test in
+  `device/test_agent.py`); the smoke script read `os.environ` directly.
+- Deployment gaps found (to fix before a reported run):
+  1. **Contract mismatch:** PC `.env` `PAYMENT_CHANNEL_ADDRESS` and Pi `.env` `VERIFYING_CONTRACT` are
+     the **v2** contract `0xb746…4bF9`; the merchant signs for v3 `0xA389…6ad8`.
+  2. **PC private keys are readable by all local users** (NTFS ACL inherited from `D:\`:
+     `BUILTIN\Users = ReadAndExecute`). `make_certs.sh`'s `chmod 600` has no effect on Windows.
+  3. `certs/merchant.key` (the Pi merchant's TLS key) and the unused `certs/device-client.key` are
+     still on the PC.
+  4. The merchant's allowlist startup check (f182841) cannot be observed from outside without a
+     restart with a bad entry; enforcement was last seen in the journal at 14:36 (403 for
+     127.0.0.1). With mTLS, a client without a cert never reaches the allowlist.

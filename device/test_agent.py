@@ -375,3 +375,16 @@ def test_unresumed_agent_still_starts_at_zero():
     voucher = agent.build_voucher(_event(cumulative_mwh=28_000))
     assert voucher.cumulativeAmount == agent.price(28_000)
     assert voucher.nonce == 1
+
+
+def test_load_env_returns_environment_overrides(tmp_path, monkeypatch):
+    """Smoke test v3-S3 finding: an env override must reach the RETURNED dict too."""
+    from run_tick import load_env
+
+    f = tmp_path / ".env"
+    f.write_text("GATEWAY_URL=https://file:8000\nOTHER=from-file\n", encoding="utf-8")
+    monkeypatch.setenv("GATEWAY_URL", "https://override:8001")
+    monkeypatch.delenv("OTHER", raising=False)
+    env = load_env(f)
+    assert env["GATEWAY_URL"] == "https://override:8001"
+    assert env["OTHER"] == "from-file"

@@ -102,6 +102,24 @@ Newest phase last.
   first-voucher rate with power saving on is material, that is a finding about the allowance, not
   noise to drop.
 
+- **Latency with and without receipt verification (author, 2026-12-01).** Report both
+  `latency_ms` (t4 − t0, unchanged definition, comparable with v1/v2) **and**
+  `latency_ms + t_receipt_verify_ms` (when the device actually KNOWS the tick is confirmed). Smoke test
+  v3-S3 measured verification at ≈ 19.7 ms on the Pi, 40% of a 50 ms hold round trip, because neither
+  machine has `coincurve` and `eth_account` falls back to pure-Python secp256k1.
+- **coincurve: NOT installed for E2 (author's decision, 2026-12-01).** Every device signature and
+  verification measured so far is **pure-Python ECDSA**: all v1/v2 `signing_ms`, the M7 CPU proxy,
+  the smoke tests, and the ≈ 19.7 ms `t_receipt_verify_ms` of v3-S3. Gateway- and merchant-side
+  signing are pure-Python too (neither venv has coincurve). Keeping it that way keeps V0–V3
+  comparable with each other and with the thesis numbers. The thesis must say so wherever signing or
+  verification time is reported, because with a C backend these costs would be far smaller.
+- **Optional final variant "V3 + coincurve" (sensitivity result, run LAST).** Same code and conditions
+  as V3, but the device runs from a **separate venv** on the Pi (`~/magis/venv-coincurve`, coincurve
+  installed there only), so the main venv used for V0–V3 never changes. Optionally the gateway and
+  merchant get their own coincurve venvs as well, recorded per run. Reported as a sensitivity result
+  next to V3, never pooled with it: it shows how much of the signing/verification cost is the
+  pure-Python backend.
+
 ## E4 — security attacks: over-report sweep (author, 2026-12-01)
 
 - **Over-report sweep.** For each size **+0.5, +1, +2, +5, +8, +15, +30, +100 %** of the device's own

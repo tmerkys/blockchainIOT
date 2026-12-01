@@ -80,7 +80,10 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
     # Real environment variables win, so a run can be overridden without an edit.
     for key, value in values.items():
         os.environ.setdefault(key, value)
-    return values
+    # ...in the returned dict too (smoke test v3-S3 finding): callers read GATEWAY_URL,
+    # DEVICE_TLS_*, GATEWAY_ADDRESS from this dict, so returning the file's values made an
+    # environment override of those silently ignored.
+    return {key: os.environ.get(key, value) for key, value in values.items()}
 
 
 
