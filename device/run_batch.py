@@ -77,7 +77,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
 
 from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from run_tick import load_env  # noqa: E402
-from transport.http_client import DeviceMarks, GatewayError, HttpTransport  # noqa: E402
+from transport.http_client import transport_from_env, DeviceMarks, GatewayError, HttpTransport  # noqa: E402
 
 LOG_DIR = _HERE.parent / "experiments" / "device_log"
 
@@ -127,6 +127,8 @@ def build_record(
     error: str | None = None,
     cpu: dict[str, int | None] | None = None,
     profile: str | None = None,
+    tls: str | None = None,
+    tls_handshake_ms: float | None = None,
 ) -> dict[str, Any]:
     """Flatten one run into the record the laptop writes as a CSV row.
 
@@ -192,6 +194,11 @@ def build_record(
         # v3 F3: where the countersigning merchant ran, and the gateway->merchant round trip.
         "merchant_location": result.get("merchantLocation"),
         "merchant_ms": result.get("merchantMs"),
+        # v3 F4: device -> gateway link mode; one handshake (first run of a batch only);
+        # gateway -> merchant link mode.
+        "tls": tls,
+        "tls_handshake_ms": tls_handshake_ms,
+        "merchant_tls": result.get("merchantTls"),
     }
 
 
@@ -250,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
     # v3 F3: no countersigning here; the merchant service does it, asked by the
     # gateway. The wrapper stays so `cpu_countersign_ms` keeps its column (0).
     countersign = CpuTimedCountersign(None)
-    transport = HttpTransport(gateway_url, timeout=args.timeout)
+    transport = transport_from_env(env, timeout=args.timeout)  # v3 F4: TLS unless legacy flag
 
     state = transport.channel_state(config.channel)
     if not state.get("exists") or state.get("closed"):
@@ -307,6 +314,8 @@ def main(argv: list[str] | None = None) -> int:
         record = build_record(
             run=run, iface=iface, signed=signed, marks=marks, result=result,
             status=status, error=error, cpu=cpu, profile=config.profile_id,
+            tls=transport.tls,
+            tls_handshake_ms=(transport.tls_handshake or {}).get("tlsMs") if run == 1 else None,
         )
         line = json.dumps(record, separators=(",", ":"))
         print(line, flush=True)

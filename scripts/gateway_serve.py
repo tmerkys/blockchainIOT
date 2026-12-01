@@ -44,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run the gateway API with .env loaded.")
     parser.add_argument("--host", default=None, help="override GATEWAY_HOST")
     parser.add_argument("--port", type=int, default=None, help="override GATEWAY_PORT")
+    parser.add_argument("--mtls", action="store_true",
+                        help="v3 F4: require the device's client certificate (or GATEWAY_MTLS=1)")
     parser.add_argument(
         "--env-file",
         type=Path,
@@ -95,7 +97,18 @@ def main(argv: list[str] | None = None) -> int:
 
     import uvicorn  # imported late: argument errors should not pay for the import
 
-    print(f"  gateway    http://{host}:{port}")
+    # v3 F4: TLS 1.3 by default; plain HTTP only with GATEWAY_PLAIN_HTTP=1 (legacy).
+    certs = REPO_ROOT / "certs"
+    plain = env.get("GATEWAY_PLAIN_HTTP", "").strip() in ("1", "true", "yes")
+    mtls = args.mtls or env.get("GATEWAY_MTLS", "").strip() in ("1", "true", "yes")
+    tls_cert = env.get("GATEWAY_TLS_CERT") or str(certs / "gateway.pem")
+    tls_key = env.get("GATEWAY_TLS_KEY") or str(certs / "gateway.key")
+    tls_ca = env.get("GATEWAY_TLS_CA") or str(certs / "ca.pem")
+    scheme = "http" if plain else "https"
+    mode = "off" if plain else ("mtls" if mtls else "tls")
+    if plain and mtls:
+        raise SystemExit("GATEWAY_PLAIN_HTTP and --mtls contradict each other")
+    print(f"  gateway    {scheme}://{host}:{port}  (device link: {mode})")
     # Host only: a dedicated RPC URL carries its API key (exp/rpc).
     rpc_source = f"  (from {args.rpc_url_var})" if args.rpc_url_var else ""
     print(f"  chain      {rpc_host(os.environ.get('RPC_URL') or env.get('RPC_URL'))}  chainId {env.get('CHAIN_ID')}{rpc_source}")
@@ -106,7 +119,14 @@ def main(argv: list[str] | None = None) -> int:
     # By import string, not by passing the app object: `gateway.api` builds its
     # Relayer at import, and it has to do that in a process whose environment
     # already holds the values load_env() just put there — which it now does.
-    uvicorn.run("gateway.api:app", host=host, port=port, log_level="info")
+    from shared.tls import serve_plain, serve_tls
+
+    if plain:
+        print("  WARNING: plain HTTP (GATEWAY_PLAIN_HTTP=1, legacy)")
+        serve_plain("gateway.api:app", host, port)
+    else:
+        serve_tls("gateway.api:app", host, port, cert=tls_cert, key=tls_key, ca=tls_ca,
+                  require_client_cert=mtls)
     return 0
 
 

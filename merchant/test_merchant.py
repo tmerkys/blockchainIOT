@@ -370,3 +370,22 @@ def test_honest_new_sessions_after_real_gaps_are_countersigned():
             )
             rig.mer_clock.t = rig.dev_clock.t + 0.05
             rig.merchant.countersign(req)
+
+
+# --- startup check: the allowlist must be real IPs/CIDRs (author, after a placeholder slipped in) ---
+
+
+def _env(allowed):
+    return {"MERCHANT_PRIVATE_KEY": Account.create().key.hex(), "MERCHANT_PAYOUT_ADDRESS": PAYOUT,
+            "MERCHANT_CHAIN_ID": "84532", "MERCHANT_VERIFYING_CONTRACT": CONTRACT, "MERCHANT_ALLOWED_IPS": allowed}
+
+
+@pytest.mark.parametrize("bad", ["<gateway-ip>", "192.168.32.54,gateway-pc", "192.168.300.1", "10.0.0.0/33"])
+def test_service_refuses_to_start_on_an_invalid_allowlist_entry(bad):
+    with pytest.raises(SystemExit, match="MERCHANT_ALLOWED_IPS entry"):
+        MerchantConfig.from_env(_env(bad))
+
+
+@pytest.mark.parametrize("good", ["192.168.32.54", "192.168.32.0/24", "192.168.32.54, 10.0.0.0/8", "::1"])
+def test_valid_allowlists_load(good):
+    assert MerchantConfig.from_env(_env(good)).allowed

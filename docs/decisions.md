@@ -268,3 +268,53 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   simply countersign them. Against a dishonest merchant the funder's protections are elsewhere: the
   device must sign every voucher (3-of-3), the gateway's F2 rate limit applies when the gateway is not
   colluding, and the deposit caps the total loss.
+- **First-request latency matters (smoke test v3-S2).** The merchant anchors a session's window at its
+  first request, so any one-off delay on that request alone looks like a device over-report. The
+  gateway's first-sight `paid` RPC was one (fixed: `GET /channel` primes it). Two more remain and are
+  handled in F4 and E2: the TLS handshake (F4 must open the gateway→merchant connection before a
+  session's first voucher and keep it alive) and WiFi waking from power save (E2 measures the false
+  `meter_mismatch` rate under both WiFi settings).
+- **Merchant allowlist entries must be valid IPs/CIDRs**; the service refuses to start otherwise
+  (author's request after a placeholder slipped into `MERCHANT_ALLOWED_IPS`).
+
+## F4 — TLS on all links
+
+- **Own CA** (`scripts/make_certs.sh`): ECDSA P-256, SHA-256, IP SANs (the lab has no DNS), 825 days.
+  It issues server certificates for the gateway and the merchant and client certificates for the
+  gateway (mTLS to the merchant) and the device (optional mTLS). Keys are mode 600, `certs/` is
+  gitignored, `ca.key` stays on the gateway PC, and the script refuses to overwrite an existing CA.
+- **TLS 1.3 only.** uvicorn has no option for a minimum version, so `shared/tls.py` loads uvicorn's
+  config and sets `minimum_version = TLSv1_3` on the SSL context it built
+  (`test_tls12_clients_are_refused` fails without that line). Clients also refuse anything below 1.3.
+- **Pinned CA, no system store.** `client_session` trusts only the project CA (`verify` = that file,
+  `trust_env=False`, so `REQUESTS_CA_BUNDLE` cannot widen it). Tests: a client pinned to another CA
+  fails, a server with a certificate from another CA is refused, and the environment's CA bundle is
+  ignored.
+- **mTLS gateway → merchant by default** (`MERCHANT_MTLS=1`). This completes F3-I ("IP allowlist now;
+  mTLS in F4"); the allowlist stays as a second layer. Device → gateway mTLS is optional
+  (`gateway_serve.py --mtls` / `GATEWAY_MTLS=1`, with `DEVICE_TLS_CERT`/`KEY` on the Pi).
+- **No fallback to HTTP.** An `http://` URL is refused unless an explicit legacy flag is set:
+  `ALLOW_PLAINTEXT_HTTP=1` (device), `GATEWAY_MERCHANT_PLAIN_HTTP=1` (gateway → merchant),
+  `GATEWAY_PLAIN_HTTP=1` and `MERCHANT_PLAIN_HTTP=1` (servers). A failed handshake raises and is
+  logged; the payment does not happen. Plain HTTP sent to a TLS port gets no answer.
+- **Keep-alive, and the handshake is never on a voucher's path** (F3 finding: a one-off delay on a
+  session's first merchant request looks like an over-report). The device opens its connection with
+  `GET /health` / `GET /channel` before its first voucher. The gateway opens its merchant connection
+  at startup (FastAPI lifespan, reported in `/health` as `merchantLink`). `timeout_keep_alive` is
+  75 s on both servers (uvicorn's default of 5 s would drop the connection between 2–4 s gaps under
+  load jitter). Test: five requests use one connection.
+- **`tls_handshake_ms` is measured on a separate probe connection** (`measure_handshake`: TCP connect
+  and TLS handshake timed separately), once per batch. It is what one handshake costs on that link,
+  without putting it on the data path. CSV columns: `tls` (off/tls/mtls, device link),
+  `tls_handshake_ms` (first run of a batch only), `merchant_tls` (gateway → merchant link).
+- **Every caller moved:** device scripts use `transport_from_env`; `m2_setup.py` and
+  `concurrency.py setup` get consent over the gateway's mTLS client; `runner.py` and `concurrency.py`
+  preflight probe over https pinned to the CA (`shared.tls.get_json`); their default `--gateway` is now
+  `https://`.
+- **Local end-to-end** (anvil, real `make_certs.sh` certificates, `merchant.serve` + TLS gateway +
+  device): TLS 1.3 on both links with handshakes ≈ 2.0 ms (device → gateway) and ≈ 2.1 ms (gateway →
+  merchant) on localhost. 15 held vouchers on one connection: device round trip 15–32 ms,
+  gateway → merchant 6.9–8.0 ms. An over-report of +10 Wh got `meter_mismatch`, close mined with
+  payout = last held amount, a device with a wrong trust anchor was refused
+  (`SSLCertVerificationError`), and plain HTTP to the merchant's TLS port was refused. These are
+  localhost figures; E2 measures the LAN.

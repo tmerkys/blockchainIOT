@@ -309,3 +309,28 @@ def test_honest_new_session_after_idle_is_accepted():
 def test_burst_capacity_is_a_profile_setting():
     assert EV.burst_capacity_s == 30.0
     assert EV.capacity_units == pytest.approx(EV.max_units_per_second * 30.0)
+
+
+# --- F3 smoke finding: GET /channel primes `paid`, so the first voucher needs no RPC ----------
+
+
+def test_primed_paid_spares_the_first_voucher_its_rpc():
+    calls = []
+    pol = ServicePolicy(EV, paid_of=lambda ch: calls.append(ch) or 0)
+    pol.prime(CHANNEL, 0)
+    v, f = Dev().voucher(TICK_MAX_UNITS, T0)
+    pol.admit(v, f, "ev_charging", G0)
+    assert calls == []
+
+
+def test_a_stale_prime_falls_back_to_the_rpc(monkeypatch):
+    import gateway.policy as gp
+
+    calls = []
+    pol = ServicePolicy(EV, paid_of=lambda ch: calls.append(ch) or 0)
+    pol.prime(CHANNEL, 0)
+    real = gp.time.monotonic
+    monkeypatch.setattr(gp.time, "monotonic", lambda: real() + gp.PRIME_TTL_S + 1)
+    v, f = Dev().voucher(TICK_MAX_UNITS, T0)
+    pol.admit(v, f, "ev_charging", G0)
+    assert calls == [CHANNEL]

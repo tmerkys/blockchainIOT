@@ -151,6 +151,14 @@ class RelayerNotReady(Exception):
 
 
 
+
+def _cert(name: str) -> str | None:
+    """Default TLS material location: <repo>/certs/<name> (scripts/make_certs.sh), if present."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "certs" / name
+    return str(path) if path.exists() else None
+
 def _merchant_url(env: Mapping[str, str]) -> str | None:
     """v3 F3: a deployed gateway gets countersignatures from the merchant service.
     Without MERCHANT_URL it refuses to start, unless GATEWAY_MERCHANT_MODE=device_supplied
@@ -164,6 +172,7 @@ def _merchant_url(env: Mapping[str, str]) -> str | None:
     if not url:
         raise ValueError("MERCHANT_URL is not set (v3 F3); or set GATEWAY_MERCHANT_MODE=device_supplied")
     return url
+
 
 @dataclass(frozen=True)
 class RelayerConfig:
@@ -225,6 +234,14 @@ class RelayerConfig:
     """v3 F3: the merchant service (env `MERCHANT_URL`). When set (service mode), the
     gateway asks it to countersign every voucher and refuses a `sigMerchant` from
     the device. Unset in a bare `RelayerConfig()` (unit tests: device-supplied)."""
+
+    # --- v3 F4: TLS to the merchant (mTLS: the merchant requires our client cert) ---
+    merchant_tls_ca: str | None = None
+    gateway_client_cert: str | None = None
+    gateway_client_key: str | None = None
+    merchant_plain_http: bool = False
+    """Explicit legacy flag (env GATEWAY_MERCHANT_PLAIN_HTTP=1); without it an http://
+    MERCHANT_URL is refused. No silent fallback."""
 
     service_profile: str = DEFAULT_PROFILE
     """The one profile this gateway serves (env `GATEWAY_SERVICE_PROFILE`). A
@@ -297,6 +314,10 @@ class RelayerConfig:
             receipt_timeout=number("GATEWAY_RECEIPT_TIMEOUT_S", defaults.receipt_timeout),
             policy=boolean("GATEWAY_POLICY", True),
             merchant_url=_merchant_url(env),
+            merchant_tls_ca=env.get("MERCHANT_TLS_CA", "").strip() or _cert("ca.pem"),
+            gateway_client_cert=env.get("GATEWAY_CLIENT_CERT", "").strip() or _cert("gateway-client.pem"),
+            gateway_client_key=env.get("GATEWAY_CLIENT_KEY", "").strip() or _cert("gateway-client.key"),
+            merchant_plain_http=boolean("GATEWAY_MERCHANT_PLAIN_HTTP", False),
             service_profile=env.get("GATEWAY_SERVICE_PROFILE", "").strip() or defaults.service_profile,
         )
 
@@ -324,6 +345,8 @@ class RelayResult(BaseModel):
     `device_supplied` when the device sent `sigMerchant` (legacy/unit tests)."""
     merchantMs: float | None = None
     """v3 F3: gateway -> merchant countersign round trip (ms, gateway clock)."""
+    merchantTls: str | None = None
+    """v3 F4: the gateway -> merchant link: "off" | "tls" | "mtls"."""
 
     channel: str
     nonce: int
@@ -407,7 +430,13 @@ class Relayer:
         self._pipeline_lock = threading.Lock()
         # v3 F2: built once, so a bad profile fails at startup, not on a voucher.
         self.merchant: MerchantClient | None = (
-            MerchantClient(self.config.merchant_url) if self.config.merchant_url else None
+            MerchantClient.from_config(
+                self.config.merchant_url, ca=self.config.merchant_tls_ca,
+                cert=self.config.gateway_client_cert, key=self.config.gateway_client_key,
+                allow_plain=self.config.merchant_plain_http,
+            )
+            if self.config.merchant_url
+            else None
         )
         self.policy: ServicePolicy | None = (
             ServicePolicy(
@@ -454,7 +483,8 @@ class Relayer:
             sig, info, ms = self.merchant.countersign(voucher, service, profile, t0)
         except MerchantUnavailable as exc:
             raise RelayerNotReady(str(exc)) from exc
-        return bytes(sig), {"merchantLocation": info.get("location"), "merchantMs": round(ms, 3)}
+        return bytes(sig), {"merchantLocation": info.get("location"), "merchantMs": round(ms, 3),
+                            "merchantTls": self.merchant.tls}
 
     def _held(self, voucher: Voucher, device: str, profile: str | None, cls: type, **marks: Any) -> Any:
         """Result for the hold path: no gateway signature, no calldata, no tx."""
@@ -1042,6 +1072,11 @@ class Relayer:
             raise RelayerNotReady(
                 f"could not read channel {address}: {redact(str(exc), self.config.rpc_url)}"
             ) from exc
+
+        if self.policy is not None and device != ZERO_ADDRESS:
+            # v3 F3 smoke finding: let the policy reuse this read, so the channel's
+            # first voucher does not wait on its own RPC before the merchant is asked.
+            self.policy.prime(address, int(paid))
 
         return {
             "channel": address,

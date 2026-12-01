@@ -80,6 +80,15 @@ class MerchantConfig:
             return to_checksum_address(v)
 
         allowed = [a.strip() for a in need("MERCHANT_ALLOWED_IPS").split(",") if a.strip()]
+        for i, entry in enumerate(allowed, 1):
+            # A placeholder or typo here must stop the service, not silently refuse
+            # everyone (or, worse, match something unintended). Entries are not secret.
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError:
+                raise SystemExit(
+                    f"merchant service: MERCHANT_ALLOWED_IPS entry {i} ({entry!r}) is not a valid IP or CIDR"
+                ) from None
         return cls(
             private_key=need("MERCHANT_PRIVATE_KEY"),
             payout=addr("MERCHANT_PAYOUT_ADDRESS"),

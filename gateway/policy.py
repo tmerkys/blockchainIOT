@@ -30,6 +30,7 @@ check stricter: the next voucher is treated as the channel's first.
 from __future__ import annotations
 
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -50,6 +51,11 @@ BUDGET_EXCEEDED = "budget_exceeded"
 STALE_NONCE = "stale_nonce"
 
 REQUIRED_FIELDS = ("sessionId", "cumulativeUnits", "timestamp")
+
+PRIME_TTL_S = 60.0
+"""How long a `paid` read by GET /channel may stand in for the first-sight RPC.
+`paid` only rises (settlements); an older value is lower and only makes the rate
+check stricter, never looser."""
 
 
 class PolicyRejected(Exception):
@@ -93,8 +99,17 @@ class ServicePolicy:
         self.profile = profile
         self._paid_of = paid_of
         self._channels: dict[str, _Channel] = {}
+        self._primed: dict[str, tuple[int, float]] = {}
         self._lock = threading.Lock()
 
+    def prime(self, channel: str, paid: int) -> None:
+        """Remember a `paid` the gateway just read (GET /channel, which every device
+        calls before its first voucher to resume). The channel's first voucher then
+        needs no RPC of its own. Found in the F3 Pi smoke test: that RPC (~0.3 s)
+        delayed only the FIRST request to the merchant, so the merchant's session
+        window started late and an honest device looked over-reporting."""
+        with self._lock:
+            self._primed[to_checksum_address(channel)] = (int(paid), time.monotonic())
     def admit(
         self,
         voucher: Any,
@@ -129,8 +144,15 @@ class ServicePolicy:
         amount = int(voucher.cumulativeAmount)
         with self._lock:
             known = channel in self._channels
-        # One RPC per channel, outside the lock; never per voucher.
-        paid_first = None if known else int(self._paid_of(channel))
+            primed = self._primed.get(channel)
+        # One RPC per channel, outside the lock; never per voucher; none at all if
+        # GET /channel just read `paid`.
+        if known:
+            paid_first = None
+        elif primed is not None and time.monotonic() - primed[1] <= PRIME_TTL_S:
+            paid_first = primed[0]
+        else:
+            paid_first = int(self._paid_of(channel))
 
         with self._lock:
             st = self._channels.get(channel)

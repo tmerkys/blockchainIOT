@@ -1235,3 +1235,39 @@ reject an honest Pi under real network timing.
 - Settle tx hashes (blocks 66017980–66018163): all 10 are in the CSV `txHash` column; first
   `0x1f6c67dc66605cec84b9c310bcb33bef1e7a342306cb27d8dcf3c28b7ea4db6f`, last
   `0xe4b9e3e62644de8fe5451ad3a75b2440d810c89fe5d3c327d56b01bbf96e6597`.
+
+## Smoke test v3-S2 — F3 merchant service on the Pi, no-cost (2026-12-01)
+Not a reported condition. It checks the deployed F3 path on real hardware. **No transactions** were
+sent (gateway `GATEWAY_SUBMIT=0`); the only chain access was the gateway's free `paid` read on Base
+Sepolia.
+- Code: Pi on **8520965** (device + merchant service copy under `/opt/magis-merchant`); gateway on this
+  PC with 8520965 plus the uncommitted `paid`-priming fix below.
+- Deployment verified independently before the run:
+  - `magis-merchant` active as `User=merchant`; `/etc/magis-merchant` is 700 merchant:merchant, and
+    `merkys` cannot list or read it.
+  - The strict key grep under `~` on the Pi is empty; `~/.bash_history` has 0 lines with the key name
+    or any 64-hex string.
+  - `/health` is 403 from the Pi itself and 200 from the PC (both in the merchant journal).
+  - PC: `.env` and `.env.sepolia` hold no key; `.env.attack-sim` holds it and is gitignored.
+  - **`MERCHANT_URL` was missing from the PC `.env`** (the deploy doc showed it only as a comment). It
+    was added (`http://192.168.32.65:8100`) and the doc now gives the command.
+- Channel `0x69af732caC97151F7bE06C2DeF0E84F222D420D2` on `0xA389…6ad8` (from smoke test v3-S1;
+  paid 756,233,800,000 wei, on-chain nonce 10). Profile `ev_charging_scaled`. Pi → PC gateway → Pi
+  merchant over WiFi, vouchers on the hold path, 0.5 s apart.
+- **Attempt 1 found a false `meter_mismatch` on an honest voucher (#12):** device 39,984 mWh vs merchant
+  34,818 mWh, allowed ±4,047. Cause: the gateway's first-sight `paid` RPC (F2) ran before the merchant
+  was asked, so only the session's first request reached the merchant late (device round trip 389 ms
+  vs ~45 ms later). The merchant's session window, anchored at that first request, was ~0.35 s short;
+  0.35 s × 14.66 Wh/s ≈ the 5.2 Wh gap. Fix: `GET /channel`, which every device calls before its first
+  voucher to resume, primes the policy's `paid` (fresh for 60 s), so the first voucher needs no RPC
+  (`docs/ai_errors.md` #16).
+- **Attempt 2 (with the fix): 8/8 honest held vouchers countersigned.** gateway → merchant 23.3–30.7 ms;
+  device round trip 42.5–52.0 ms (first: 52.0). A +30% over-report was stopped earlier by the gateway's
+  F2 rate policy (`implausible_rate`), which is correct but not the merchant check under test.
+- **Attempt 3: 8/8 honest held vouchers countersigned** (gateway → merchant 22.7–42.4 ms; device round
+  trip 43.4–61.4 ms). A **+8% over-report** (97,620 vs the device meter's 90,389 mWh), inside the
+  physical rate limit, got **HTTP 422 `meter_mismatch` from the merchant's own meter**. The last
+  honest held voucher (#27) was then still accepted as a resubmission, confirming the two-phase commit
+  (`docs/ai_errors.md` #12).
+- The merchant's nonces from attempt 1 persist in the running service (it was not restarted), so later
+  attempts started the device above them (`NONCE_FLOOR`).

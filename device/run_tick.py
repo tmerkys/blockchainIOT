@@ -51,7 +51,7 @@ from eth_account import Account  # noqa: E402
 from eth_account.messages import encode_typed_data  # noqa: E402
 
 from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
-from transport.http_client import DeviceMarks, GatewayError, HttpTransport  # noqa: E402
+from transport.http_client import transport_from_env, DeviceMarks, GatewayError, HttpTransport  # noqa: E402
 from voucher import Voucher  # noqa: E402
 
 ENV_FILE = _HERE.parent / ".env"
@@ -197,7 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     print("  merchant         countersigns at its own service, asked by the gateway (v3 F3)")
 
     print("\n=== 2. gateway ===================================================")
-    transport = HttpTransport(gateway_url)
+    transport = transport_from_env(env)  # v3 F4: TLS unless ALLOW_PLAINTEXT_HTTP=1
+    print(f"  tls              {transport.tls}  {transport.tls_handshake or ''}")
     try:
         health = transport.health()
     except GatewayError as exc:

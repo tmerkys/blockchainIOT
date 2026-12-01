@@ -59,7 +59,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -99,6 +98,8 @@ RECORD_COLUMNS = [
     "rpcHost", "blockTimestamp", "headAtReceipt",
     # v3 F2-E: service profile id per row; F3: merchant location + round trip
     "profile", "merchant_location", "merchant_ms",
+    # v3 F4: device link mode, one handshake (first run), merchant link mode
+    "tls", "tls_handshake_ms", "merchant_tls",
     # device/run_load.py additions
     "device", "deviceAddress", "channel", "closed",
     "failure", "txNonce", "nonceEpoch", "inflight", "gapBehind", "nonceResyncs",
@@ -413,8 +414,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 
 def gateway_health(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(f"{url}/health", timeout=10) as resp:
-        return json.load(resp)
+    from shared.tls import get_json  # v3 F4: https, pinned to the project CA
+
+    return get_json(f"{url}/health")
 
 
 def git(*args: str) -> str:
@@ -556,8 +558,9 @@ def check_channels(args: argparse.Namespace, k: int, n_total: dict[int, int]) ->
         chan = env.get(f"LOAD_CHANNEL_{i}")
         if not chan:
             raise SystemExit(f"no LOAD_CHANNEL_{i}: run setup --k {k}")
-        with urllib.request.urlopen(f"{args.gateway}/channel/{chan}", timeout=10) as resp:
-            st = json.load(resp)
+        from shared.tls import get_json  # v3 F4
+
+        st = get_json(f"{args.gateway}/channel/{chan}")
         if not st["exists"] or st["closed"]:
             raise SystemExit(f"channel {i} {chan} missing or closed")
         if st["gateway"].lower() != env["LOAD_GATEWAY_ADDRESS"].lower():
@@ -742,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--levels", default="1,2,4,8")
     s.add_argument("--n", type=int, default=None, help="runs per device (default: max(10, ceil(30/K)))")
     s.add_argument("--transport", default="wifi", choices=["wifi", "eth"])
-    s.add_argument("--gateway", default="http://127.0.0.1:8001", help="load gateway, laptop side")
+    s.add_argument("--gateway", default="https://127.0.0.1:8001", help="load gateway, laptop side (v3 F4: https)")
     s.add_argument("--local", type=Path, default=None, help="smoke: run devices locally from this dir")
     s.add_argument("--pi-host", default=None)
     s.add_argument("--keep-links", action="store_true", help="do not switch the Pi's other link off")

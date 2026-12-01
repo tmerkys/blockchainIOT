@@ -108,7 +108,9 @@ def main(argv: list[str] | None = None) -> int:
     account = load_account()
     # v3 F3: the merchant service countersigns, asked by the gateway (column stays, 0).
     countersign = CpuTimedCountersign(None)
-    transport = HttpTransport(gateway_url, timeout=args.timeout)
+    from transport.http_client import transport_from_env
+
+    transport = transport_from_env(None, timeout=args.timeout)  # v3 F4: TLS unless legacy flag
 
     state = transport.channel_state(config.channel)
     if not state.get("exists") or state.get("closed"):
@@ -179,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
         record = build_record(
             run=run, iface=iface, signed=signed, marks=marks, result=result,
             status=status, error=error, cpu=cpu, profile=config.profile_id,
+            tls=transport.tls,
+            tls_handshake_ms=(transport.tls_handshake or {}).get("tlsMs") if run == 1 else None,
         )
         record["device"] = args.device_index
         record["deviceAddress"] = account.address

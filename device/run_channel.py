@@ -45,7 +45,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
 
 from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from run_tick import load_env, ms  # noqa: E402
-from transport.http_client import GatewayError, HttpTransport  # noqa: E402
+from transport.http_client import transport_from_env, GatewayError, HttpTransport  # noqa: E402
 
 PER_TICK_SETTLE_GAS = 75_029
 """Steady-state `settle()` cost measured on Base Sepolia at M3 (docs/measurements.md).
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = AgentConfig.from_env()
     account = load_account()
-    transport = HttpTransport(gateway_url)  # v3 F3: the merchant service countersigns
+    transport = transport_from_env(env)  # v3 F4: TLS; v3 F3: the merchant service countersigns
 
     print("=== 1. channel ===================================================")
     print(f"  device           {account.address}")

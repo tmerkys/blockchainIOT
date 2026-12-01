@@ -20,3 +20,6 @@ handoff/
 
 # Defence demo runtime state (channels, demo device key, logs)
 demo/.runtime/
+
+# v3 F4: TLS material (private keys, CA key) — never commit
+certs/

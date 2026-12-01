@@ -168,9 +168,19 @@ def merchant_consent(
         raise SystemExit("need MERCHANT_URL (the merchant service) or a pre-signed MERCHANT_OPEN_CONSENT")
     if contract is None:
         return env_address(env, "MERCHANT_ADDRESS"), None, deadline
-    import requests
+    # v3 F4: the same TLS/mTLS client the gateway uses for the merchant (pinned CA, gateway
+    # client certificate); plain http only with GATEWAY_MERCHANT_PLAIN_HTTP=1.
+    from gateway.merchant_client import MerchantClient
 
-    r = requests.post(f"{url.rstrip('/')}/consent", json={"device": device, "gateway": gateway}, timeout=15)
+    certs = REPO_ROOT / "certs"
+    mc = MerchantClient.from_config(
+        url,
+        ca=env.get("MERCHANT_TLS_CA") or (str(certs / "ca.pem") if (certs / "ca.pem").exists() else None),
+        cert=env.get("GATEWAY_CLIENT_CERT") or (str(certs / "gateway-client.pem") if (certs / "gateway-client.pem").exists() else None),
+        key=env.get("GATEWAY_CLIENT_KEY") or (str(certs / "gateway-client.key") if (certs / "gateway-client.key").exists() else None),
+        allow_plain=env.get("GATEWAY_MERCHANT_PLAIN_HTTP", "").strip() in ("1", "true", "yes"),
+    )
+    r = mc.session.post(f"{url.rstrip('/')}/consent", json={"device": device, "gateway": gateway}, timeout=15)
     if r.status_code != 200:
         raise SystemExit(f"merchant service refused consent: HTTP {r.status_code} {r.text[:200]}")
     c = r.json()

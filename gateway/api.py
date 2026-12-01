@@ -17,6 +17,7 @@ re-checks it on-chain regardless (H2). Keep it on the lab network.
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 import sys
 import time
 from pathlib import Path
@@ -115,7 +116,23 @@ class VoucherRequest(BaseModel):
 
 def create_app(relayer: Relayer | None = None) -> FastAPI:
     """Build the app. Pass a `Relayer` to override the environment in tests."""
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        """v3 F4: open the gateway->merchant TLS connection before any voucher, so no
+        voucher (in particular no session's first) pays the handshake."""
+        merchant = app.state.relayer.merchant
+        app.state.merchant_link = None
+        if merchant is not None:
+            try:
+                app.state.merchant_link = merchant.warm()
+                log.info("merchant link ready: %s", app.state.merchant_link)
+            except Exception as exc:  # noqa: BLE001 — reported in /health, not fatal at startup
+                app.state.merchant_link = {"tls": merchant.tls, "error": type(exc).__name__}
+                log.error("merchant link NOT ready (%s): %s", merchant.tls, type(exc).__name__)
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="IoT L2 Micropayments - Gateway",
         version="0.1.0",
         summary="Accepts signed device vouchers and settles them on L2.",
@@ -253,10 +270,14 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
             # Submission needs something to submit to; calldata-only mode does not.
             and (facts["contractDeployed"] or not facts["submit"])
         )
+        link = getattr(request.app.state, "merchant_link", None)
+        if link is not None and link.get("error"):
+            ready = False  # a gateway that cannot reach its merchant settles nothing
         return {
             "status": "ok" if ready else "degraded",
             "time": time.time(),
             **facts,
+            "merchantLink": link,  # v3 F4: {"tls": ..., "tlsMs": ..., "version": ...}
         }
 
     return app

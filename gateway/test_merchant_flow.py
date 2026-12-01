@@ -43,7 +43,7 @@ def rig():
     relayer = Relayer(config=RelayerConfig(
         chain_id=CHAIN_ID, payment_channel=CONTRACT, gateway_private_key=gateway.key.hex(),
         device_address=device.address, merchant_address=merchant.address, policy=True,
-        merchant_url="http://merchant",
+        merchant_url="http://merchant", merchant_plain_http=True,  # transport is not under test here (F4: test_tls.py)
     ))
     relayer.policy._paid_of = lambda ch: 0
     relayer.merchant = MerchantClient("http://testserver", session=mclient)

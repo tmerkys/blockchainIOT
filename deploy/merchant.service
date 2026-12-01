@@ -15,7 +15,8 @@ Group=merchant
 WorkingDirectory=/opt/magis-merchant/app
 Environment=MERCHANT_ENV_FILE=/etc/magis-merchant/merchant.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/magis-merchant/venv/bin/python -m uvicorn merchant.service:app --host 0.0.0.0 --port 8100 --log-level info
+# v3 F4: TLS 1.3 + mTLS (merchant/serve.py); material in /etc/magis-merchant/tls
+ExecStart=/opt/magis-merchant/venv/bin/python -m merchant.serve
 Restart=on-failure
 RestartSec=2
 
