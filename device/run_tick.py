@@ -83,7 +83,11 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
     # ...in the returned dict too (smoke test v3-S3 finding): callers read GATEWAY_URL,
     # DEVICE_TLS_*, GATEWAY_ADDRESS from this dict, so returning the file's values made an
     # environment override of those silently ignored.
-    return {key: os.environ.get(key, value) for key, value in values.items()}
+    # The whole environment view: file values were put into os.environ above without
+    # overwriting, so this is "file, with real environment variables winning" — including
+    # keys that exist ONLY in the environment (e.g. VERIFY_RECEIPTS, GATEWAY_PLAIN_HTTP from
+    # an overlay), which a file-keys-only dict silently dropped (docs/ai_errors.md #22).
+    return dict(os.environ)
 
 
 

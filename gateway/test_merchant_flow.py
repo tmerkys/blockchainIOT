@@ -197,3 +197,6 @@ def test_pc_load_env_returns_environment_overrides(tmp_path, monkeypatch):
     monkeypatch.delenv("RPC_URL", raising=False)
     env = load_env(f)
     assert env["GATEWAY_PORT"] == "8002" and env["RPC_URL"] == "http://file"
+    # #22: a key that exists ONLY in the environment (an overlay flag) must be there too
+    monkeypatch.setenv("ONLY_IN_ENV_FLAG", "1")
+    assert load_env(f)["ONLY_IN_ENV_FLAG"] == "1"

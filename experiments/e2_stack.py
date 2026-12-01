@@ -48,6 +48,7 @@ CFG: dict[str, Any] = {
     "merchant_address": None,  # None = the repo .env's MERCHANT_ADDRESS
     "payout": None,  # None = the repo .env's PAYOUT_ADDRESS
     "profile": "ev_charging_scaled",
+    "gateway_ip": "192.168.32.54",  # the PC, as the Pi reaches it
     "channels_file": str(REPO_ROOT / "experiments" / "results" / "e2_channels.json"),  # addresses only
 }
 if os.environ.get("E2_CONFIG"):
@@ -206,18 +207,53 @@ def provision(legacy_merchant: str, device: str) -> None:
     print(json.dumps(out["channels"], indent=2))
 
 
+OVERLAY_FLAGS = {
+    "V1": {"ALLOW_PLAINTEXT_HTTP": "1", "VERIFY_RECEIPTS": "0"},
+    "V2": {"VERIFY_RECEIPTS": "0"},
+    "V3": {"VERIFY_RECEIPTS": "1"},
+}
+
+
+def pi_config(v0_channel_key: str = "V0") -> None:
+    """Write the Pi's per-variant overlays (~/magis/.env.e2.*: no secrets) and point the V0
+    config (~/magis-v2/.env, which also holds the legacy merchant key) at this run's chain."""
+    import shlex
+
+    from experiments.runner import ssh
+
+    ch = channels()
+    ip = CFG["gateway_ip"]
+    for name, gw in (("V1", "V1"), ("V2", "V2"), ("V3", "V3"), ("E3v3", "V3")):
+        g = GATEWAYS[gw]
+        lines = {"GATEWAY_URL": f"{g['scheme']}://{ip}:{g['port']}", "CHANNEL_ADDRESS": ch["channels"][name],
+                 "VERIFYING_CONTRACT": ch["v3_contract"], "CHAIN_ID": str(CFG["chain_id"]),
+                 **OVERLAY_FLAGS[gw]}
+        text = "".join(f"{k}={v}\n" for k, v in lines.items())
+        ssh(f"cd ~/magis && umask 077 && printf {shlex.quote(text)} > .env.e2.{name}")
+        print(f"  ~/magis/.env.e2.{name}: " + " ".join(f"{k}={v}" for k, v in lines.items()))
+    v0 = {"GATEWAY_URL": f"http://{ip}:{GATEWAYS['V0']['port']}", "CHANNEL_ADDRESS": ch["channels"][v0_channel_key],
+          "VERIFYING_CONTRACT": ch["v2_contract"], "CHAIN_ID": str(CFG["chain_id"])}
+    for k, v in v0.items():  # replace-or-append, in place (the file also holds the legacy key)
+        ssh(f"cd ~/magis-v2 && (grep -q '^{k}=' .env && sed -i 's|^{k}=.*|{k}={v}|' .env || echo '{k}={v}' >> .env)")
+    print("  ~/magis-v2/.env (V0): " + " ".join(f"{k}={v}" for k, v in v0.items()))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="E2 gateway stack (v3).")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("provision")
     p.add_argument("--legacy-merchant", required=True, help="ADDRESS of the throwaway V0 merchant key (made on the Pi)")
     p.add_argument("--device", default="0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8")
+    pc = sub.add_parser("pi-config")
+    pc.add_argument("--v0-channel", default="V0", help="which channel V0's config uses (V0, or E3v2 for E3)")
     sub.add_parser("start")
     sub.add_parser("status")
     sub.add_parser("stop")
     a = ap.parse_args(argv)
     if a.cmd == "provision":
         provision(a.legacy_merchant, a.device)
+    elif a.cmd == "pi-config":
+        pi_config(a.v0_channel)
     elif a.cmd == "start":
         start()
     elif a.cmd == "status":

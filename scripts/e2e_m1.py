@@ -166,7 +166,11 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
         os.environ.setdefault(key, value)
     # ...in the returned dict too (the PC-side twin of docs/ai_errors.md #21): callers such as
     # scripts/gateway_serve.py read GATEWAY_PLAIN_HTTP / GATEWAY_MTLS / TLS paths from this dict.
-    return {key: os.environ.get(key, value) for key, value in values.items()}
+    # The whole environment view: file values were put into os.environ above without
+    # overwriting, so this is "file, with real environment variables winning" — including
+    # keys that exist ONLY in the environment (e.g. VERIFY_RECEIPTS, GATEWAY_PLAIN_HTTP from
+    # an overlay), which a file-keys-only dict silently dropped (docs/ai_errors.md #22).
+    return dict(os.environ)
 
 
 def require(env: dict[str, str], *names: str) -> list[str]:

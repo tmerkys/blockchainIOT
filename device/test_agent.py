@@ -388,3 +388,6 @@ def test_load_env_returns_environment_overrides(tmp_path, monkeypatch):
     env = load_env(f)
     assert env["GATEWAY_URL"] == "https://override:8001"
     assert env["OTHER"] == "from-file"
+    # #22: a key that exists ONLY in the environment (an overlay flag) must be there too
+    monkeypatch.setenv("ONLY_IN_ENV_FLAG", "1")
+    assert load_env(f)["ONLY_IN_ENV_FLAG"] == "1"
