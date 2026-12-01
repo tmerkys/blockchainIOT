@@ -129,6 +129,14 @@ class _Chan:
     last_sig: str
     session_id: str
     session_baseline: int
+    # Channel-level comparison (docs/ai_errors.md #15): readings of finished sessions,
+    # the current session's last accepted readings, and when (merchant clock).
+    closed_dev: int = 0
+    closed_mer: float = 0.0
+    last_dev: int = 0
+    last_mer: float = 0.0
+    last_seen: float = 0.0
+    finished: set = field(default_factory=set)
 
 
 class Merchant:
@@ -182,13 +190,26 @@ class Merchant:
                                                     f"(limit ±{self.config.clock_skew_s:g} s)")
 
             # --- the merchant's own reading (own model, own gain, own clock) ---------
-            units_mer = self.meter.reading(channel, session)
-            allowed = p.meter_tolerance * units_mer + p.meter_timing_allowance_units
-            if abs(units_dev - units_mer) > allowed:
+            # Compared at CHANNEL level: finished sessions' readings + this session's.
+            # Per-session comparison let a new session per voucher collect a fresh
+            # window and allowance each time (docs/ai_errors.md #15).
+            if st is None:
+                closed_dev, closed_mer, not_before = 0, 0.0, None
+            elif session == st.session_id:
+                closed_dev, closed_mer, not_before = st.closed_dev, st.closed_mer, None
+            else:
+                if session in st.finished:
+                    raise MerchantRefused("session_reused", f"session {session!r} already ended on this channel")
+                closed_dev, closed_mer = st.closed_dev + st.last_dev, st.closed_mer + st.last_mer
+                not_before = st.last_seen
+            units_mer = self.meter.reading(channel, session, not_before=not_before)
+            total_dev, total_mer = closed_dev + units_dev, closed_mer + units_mer
+            allowed = p.meter_tolerance * total_mer + p.meter_timing_allowance_units
+            if abs(total_dev - total_mer) > allowed:
                 raise MerchantRefused(
                     "meter_mismatch",
-                    f"device {units_dev} {p.unit} vs merchant {units_mer:.0f} {p.unit}: differs by "
-                    f"{units_dev - units_mer:+.0f}, allowed ±{allowed:.0f} "
+                    f"channel total: device {total_dev} {p.unit} vs merchant {total_mer:.0f} {p.unit}: "
+                    f"differs by {total_dev - total_mer:+.0f}, allowed ±{allowed:.0f} "
                     f"({p.meter_tolerance:.2%} + {p.meter_timing_allowance_units:.0f})",
                 )
 
@@ -207,10 +228,14 @@ class Merchant:
 
             sig = self._sign(v)
             if st is None:
-                self._chans[channel] = _Chan(baseline, v.nonce, amount, bytes(v.serviceRef), sig, session, baseline)
+                st = self._chans[channel] = _Chan(baseline, v.nonce, amount, bytes(v.serviceRef), sig, session, baseline)
             else:
+                if session != st.session_id:
+                    st.finished.add(st.session_id)
                 st.last_nonce, st.last_amount, st.last_ref, st.last_sig = v.nonce, amount, bytes(v.serviceRef), sig
                 st.session_id, st.session_baseline = session, baseline
+            st.closed_dev, st.closed_mer = closed_dev, closed_mer
+            st.last_dev, st.last_mer, st.last_seen = units_dev, units_mer, now
             return self._reply(sig, units_dev, units_mer)
 
     def _sign(self, v: Voucher) -> str:

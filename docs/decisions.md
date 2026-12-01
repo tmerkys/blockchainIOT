@@ -185,7 +185,8 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
     that **collude** can add up to the 2 s clock-skew window (the gateway delays the current request,
     which lengthens the merchant's window), i.e. ≤ (2 + 0.25) s × max rate ≈ 33 Wh per voucher in the
     worst case. That is paid to the merchant's payout, so it overcharges the funder; the gateway's
-    F2 rate limit still bounds the total.
+    F2 rate limit still bounds the total. **Corrected below (F3 follow-up): this is bounded once per
+    channel, not per voucher, after a fix.**
 - **H — the merchant starts sessions itself (author's change).** On the first countersign request for
   a new sessionId, the session starts at the merchant's own clock minus one nominal tick (the device's
   first reading covers one tick). Request models forbid extra fields, so a top-level `sessionStart` is
@@ -227,3 +228,43 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
     `t_merchant_rtt`).
 - **No `--legacy-merchant` flag**, as decided at F0: v2 behaviour is reproduced from the
   `results-v2` tag.
+
+### F3 follow-up (author's review, 2026-12-01)
+
+- **Timing allowance 0.25 s: approved as the default**, configurable per profile
+  (`merchant_timing_allowance_s`). **E2 requirement:** record the false `meter_mismatch` rate (honest
+  vouchers the merchant refused) under BOTH WiFi configurations, the default (power saving on) and the
+  controlled one (power saving off). The thesis data shows 187–518 ms network spikes with power saving
+  on, above the 0.25 s allowance, so the default configuration is where false refusals would appear.
+  Every E2 row already carries `merchant_location`, `merchant_ms` and the gateway's reason code;
+  analysis counts `gatewayReason` starting with `meter_mismatch` per condition.
+- **E1 with a throwaway merchant key: approved** (see J above).
+- **Collusion residual: bounded once per CHANNEL, not per voucher; this was a bug, now fixed.** Within
+  one session the bound held already: the comparison is cumulative and each reading time is checked
+  against the merchant clock (±2 s), so a delayed request only moves where the merchant's window ends.
+  But each new session got a fresh window ("now − one tick") and a fresh allowance. Colluders opening a
+  new session per voucher, 0.2 s apart, accumulated **4.32 kWh of over-claim against a 40 Wh bound**
+  over 150 vouchers (`docs/ai_errors.md` #15). Fixed in `merchant/service.py` / `merchant/meter.py`:
+  1. the merchant compares **channel totals**: finished sessions' last countersigned readings
+     (device and merchant) plus the current session's, so the allowance and skew window count once;
+  2. a new session's window starts **no earlier than the merchant's own clock time of its last
+     countersign on that channel** (sessions on one charger do not overlap);
+  3. a session id that reappears after another session is refused (`session_reused`).
+
+  Bound, for any colluding strategy that knows the merchant's model exactly:
+  over-claim ≤ (`MERCHANT_CLOCK_SKEW_S` + `merchant_timing_allowance_s`) × max rate
+  + (`meter_tolerance` + `meter_noise`) × true energy, i.e. ≤ 2.25 s × 14,656 mWh/s ≈ 33 Wh once per
+  channel plus ≈ 1.6% of the energy. Tests (both assert that every greedy claim was accepted, so the
+  bound is not met by simply refusing):
+  `test_collusion_over_claim_is_bounded_per_session_not_per_voucher` (one session, 150 vouchers, 2 s
+  apart, every request delayed 1.9 s) and `test_collusion_with_a_new_session_per_voucher_is_bounded_too`
+  (150 sessions, 0.2 s apart). The second fails against the pre-fix merchant (`c117521`) with exactly
+  the 4.32 kWh above. Honest back-to-back sessions with real gaps still work
+  (`test_honest_new_sessions_after_real_gaps_are_countersigned`).
+- **Honest-merchant assumption (record for the thesis).** The merchant's meter check protects
+  **the merchant against under-claims** in every case: the merchant refuses to sign less than its own
+  meter shows. It protects **the funder against over-claims only if the merchant is honest**. The
+  merchant is the payee (through `payout`), so a dishonest merchant gains from over-claims and would
+  simply countersign them. Against a dishonest merchant the funder's protections are elsewhere: the
+  device must sign every voucher (3-of-3), the gateway's F2 rate limit applies when the gateway is not
+  colluding, and the deposit caps the total loss.

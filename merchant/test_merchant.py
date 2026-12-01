@@ -240,3 +240,133 @@ def test_health_exposes_no_key():
     rig = Rig()
     body = TestClient(create_app(rig.merchant)).get("/health").text
     assert rig.merchant.config.private_key.removeprefix("0x")[:16] not in body
+
+
+# --- collusion residual (author's question, F3-G): per session or per voucher? -----------
+
+from merchant.meter import MerchantMeter  # noqa: E402
+
+SKEW = 2.0
+
+
+def SHADOW_KW(c):
+    # The merchant's rule: a new session's window starts no earlier than its last request.
+    return {"not_before": c.last_seen if c.new else None}
+
+
+class Colluders:
+    """Device + gateway colluding against the funder. The gateway delays every request
+    by just under the clock-skew limit (which stretches the merchant's window), and
+    the device claims the MOST the merchant will countersign each time. A shadow
+    meter (same seed, same clock) tells them the merchant's exact reading. Truth is
+    the charger model over the device's real time, with no gain."""
+
+    def __init__(self, delay=1.9, gain_seed=7):
+        self.clock = Clock(T_START)
+        self.merchant = Merchant(_config(gain_seed=gain_seed), clock=self.clock)
+        self.shadow = MerchantMeter(EV, clock=self.clock, seed=gain_seed)
+        self.charger = EV.charger()
+        self.delay = delay
+        self.nonce = 0
+        self.amount = 0  # channel cumulative amount
+        self.truth = 0.0  # true energy delivered over the device's real time
+        self.t = T_START
+        self.session = None
+        self.session_units = 0
+        self.session_baseline = 0
+        # what the colluders know of the merchant's channel-level state (they can
+        # reproduce it exactly: same model, seed and clock)
+        self.closed_dev, self.closed_mer = 0, 0.0
+        self.last_dev, self.last_mer, self.last_seen = 0, 0.0, None
+        self.new = False
+
+    def voucher(self, dt, *, new_session=None):
+        t_prev, self.t = self.t, self.t + dt
+        self.new = new_session is not None and self.session is not None
+        if new_session is not None:
+            self.session, self.session_units, self.session_baseline = new_session, 0, self.amount
+            self.truth += self.charger.energy_units(self.t - EV.simulator.tick_seconds, self.t) \
+                if self.nonce == 0 else self.charger.energy_units(t_prev, self.t)
+        else:
+            self.truth += self.charger.energy_units(t_prev, self.t)
+        self.clock.t = self.t + self.delay  # the gateway holds the request back
+        closed_dev = self.closed_dev + (self.last_dev if self.new else 0)
+        closed_mer = self.closed_mer + (self.last_mer if self.new else 0.0)
+        u_m = self.shadow.reading(CHANNEL, self.session, **SHADOW_KW(self))
+        # the most the merchant will accept, at channel level
+        greedy = int((closed_mer + u_m) * (1 + EV.meter_tolerance) + EV.meter_timing_allowance_units) - 2 - closed_dev
+        units = max(greedy, self.session_units + 1)
+        self.nonce += 1
+        fields = {"sessionId": self.session, "cumulativeUnits": units, "timestamp": int(self.t)}
+        amount = self.session_baseline + EV.amount(units)
+        req = CountersignRequest(
+            voucher={"channel": CHANNEL, "nonce": self.nonce, "cumulativeAmount": amount,
+                     "serviceRef": "0x" + EV.service_ref(fields).hex(), "deadline": int(self.t) + 300},
+            profile="ev_charging", service=fields, t0=self.t,
+        )
+        try:
+            self.merchant.countersign(req)
+        except MerchantRefused:
+            return False
+        self.session_units, self.amount = units, amount
+        self.closed_dev, self.closed_mer = closed_dev, closed_mer
+        self.last_dev, self.last_mer, self.last_seen = units, u_m, self.clock.t
+        return True
+
+    def overclaim_units(self):
+        return self.amount * EV.price_per_units / EV.price_wei - self.truth
+
+
+def _bound(truth):
+    # absolute: the skew window + the timing allowance, ONCE; relative: tolerance + meter gain
+    absolute = (SKEW + EV.merchant_timing_allowance_s) * EV.max_units_per_second
+    relative = (EV.meter_tolerance + EV.simulator.meter_noise) * truth
+    return absolute + relative
+
+
+def test_collusion_over_claim_is_bounded_per_session_not_per_voucher():
+    """Author's required test: a long session (150 vouchers) under collusion. If the
+    over-claim accumulated per voucher it would reach ~150 x 1.9 s of energy (~4 kWh);
+    it must stay within the 2 s + allowance bound once, plus the relative tolerance."""
+    c = Colluders()
+    assert c.voucher(2.0, new_session="s1")
+    for _ in range(149):
+        assert c.voucher(2.0)  # the colluders' greedy claim is accepted every time
+    assert c.overclaim_units() <= _bound(c.truth), (c.overclaim_units(), _bound(c.truth))
+    assert c.overclaim_units() < 0.1 * 150 * 1.9 * EV.max_units_per_second  # nowhere near per-voucher
+
+
+def test_collusion_with_a_new_session_per_voucher_is_bounded_too():
+    """The same colluders, but every voucher opens a new session and they come 0.2 s
+    apart. A merchant that started each session at "now - one tick" and gave each its
+    own allowance would let the over-claim grow with every voucher."""
+    c = Colluders()
+    accepted = 0
+    for k in range(150):
+        accepted += c.voucher(0.2, new_session=f"burst-{k}")
+    assert accepted == 150  # not simply refused: every greedy claim lands...
+    assert c.overclaim_units() <= _bound(c.truth), (accepted, c.overclaim_units(), _bound(c.truth))  # ...bounded
+
+
+def test_honest_new_sessions_after_real_gaps_are_countersigned():
+    """Back-to-back real charging sessions on one channel (with idle gaps) still work."""
+    rig = Rig()
+    for _ in range(20):
+        rig.merchant.countersign(rig.tick())
+    for k in range(3):
+        rig.dev_clock.t += 600  # car unplugged for 10 minutes
+        rig.meter.start_session(f"later-{k}")
+        baseline = rig.merchant._chans[CHANNEL].last_amount
+        for _ in range(15):
+            rig.dev_clock.t += 2.0
+            ev = rig.meter.tick()
+            rig.nonce += 1
+            units = ev.cumulative_mwh
+            fields = {"sessionId": ev.session_id, "cumulativeUnits": units, "timestamp": ev.timestamp}
+            req = CountersignRequest(
+                voucher={"channel": CHANNEL, "nonce": rig.nonce, "cumulativeAmount": baseline + EV.amount(units),
+                         "serviceRef": "0x" + EV.service_ref(fields).hex(), "deadline": int(rig.dev_clock.t) + 300},
+                profile="ev_charging", service=fields, t0=rig.dev_clock.t,
+            )
+            rig.mer_clock.t = rig.dev_clock.t + 0.05
+            rig.merchant.countersign(req)

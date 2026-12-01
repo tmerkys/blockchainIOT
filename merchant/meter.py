@@ -40,8 +40,13 @@ class MerchantMeter:
         self._sessions: dict[tuple[str, str], _Session] = {}
         self._lock = threading.Lock()
 
-    def reading(self, channel: str, session_id: str) -> float:
-        """Cumulative units this meter has measured for the session, as of now (own clock)."""
+    def reading(self, channel: str, session_id: str, not_before: float | None = None) -> float:
+        """Cumulative units this meter has measured for the session, as of now (own clock).
+
+        `not_before` is the merchant's OWN clock time of its last countersign on this
+        channel: a new session cannot start before it, because sessions on one charger
+        do not overlap. Without it, a new session every voucher would get a fresh
+        one-tick window each time (docs/ai_errors.md #15)."""
         now = self._clock()
         key = (channel.lower(), session_id)
         with self._lock:
@@ -49,6 +54,8 @@ class MerchantMeter:
             if s is None:
                 noise = self.profile.simulator.meter_noise
                 start = now - self.profile.simulator.tick_seconds
+                if not_before is not None:
+                    start = max(start, min(not_before, now))
                 s = _Session(start=start, t_last=start, exact_units=0.0,
                              gain=self._rng.uniform(-noise, noise) if noise else 0.0)
                 self._sessions[key] = s
