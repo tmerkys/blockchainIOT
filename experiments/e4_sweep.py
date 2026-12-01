@@ -172,6 +172,11 @@ def run_live(sizes: list[float], positions: list[str], reps: int, dt: float) -> 
             for rep in range(reps):
                 # A new session per trial; the nonce keeps counting (the gateway and the merchant
                 # remember every accepted one), the amount restarts from what the chain paid.
+                # Sessions on one charger do not overlap: the merchant starts a new session's window
+                # no earlier than its last countersign (F3 #15), while the device meter credits a
+                # session's first tick with a nominal tick of energy. Back-to-back sessions closer
+                # than one tick would make an HONEST first voucher look over-reported, so wait.
+                time.sleep(profile.simulator.tick_seconds + 1.0)
                 meter.start_session()
                 agent.cumulative_amount = agent.settled_baseline
                 outcome, reason, rtt = "accepted", None, None

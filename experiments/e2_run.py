@@ -50,7 +50,9 @@ PI = {
     "V3": {"repo": "~/magis", "overlay": ".env.e2.V3", "python": "./venv/bin/python", "gateway": "V3"},
     "V3cc": {"repo": "~/magis", "overlay": ".env.e2.V3", "python": "./venv-coincurve/bin/python", "gateway": "V3"},
 }
-WIFI_EXPECT = {"controlled": {"2"}, "default": {"3", "0"}}  # nmcli: 2 = disable, 3 = enable, 0 = default(on)
+# nmcli prints the setting as a word (or, on some versions, its number): 2/disable = off,
+# 3/enable = on, 0/default = the system default (on).
+WIFI_EXPECT = {"controlled": {"2", "disable"}, "default": {"3", "enable", "0", "default"}}
 META = ["e2_session", "variant", "round", "order_in_round", "batch_index", "wifi_setting", "wifiPowersave",
         "cpuGovernor", "commit", "piCommit", "piRepo", "gatewayPort", "contract", "channel", "startedUtc", "seed"]
 
