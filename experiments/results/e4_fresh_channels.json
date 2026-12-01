@@ -1,0 +1,212 @@
+{
+  "device": "0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8",
+  "gateway": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324",
+  "v3_contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+  "payout": "0x24744b1a9e9A195704a59AA74186829338df61d5",
+  "deposit_wei": 5000000000000,
+  "funder_balance_before": 12695899574592732,
+  "opened_utc": "2026-12-01T15:30:13+00:00",
+  "trials": [
+    {
+      "size_pct": "2",
+      "position": "early",
+      "rep": 0,
+      "channel": "0xdA6cfF072B92B0263a7540402A2c683427d15458",
+      "open_tx": "31ca89f4e4f47338e33b04cbebdc8dc7ee28c2117676cc8946224efe8dfbb8c5",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 469069680558,
+      "fee_wei": 1542277680558
+    },
+    {
+      "size_pct": "2",
+      "position": "early",
+      "rep": 1,
+      "channel": "0x72881AC2EC24506817058A42fE1e8ec0a0e4E7d4",
+      "open_tx": "fd272ac5b47472e1414a74127640dd4eb8e05e3ba83491d2aa81a9de1f753449",
+      "gasUsed": 178856,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 469069680558,
+      "fee_wei": 1542205680558
+    },
+    {
+      "size_pct": "2",
+      "position": "early",
+      "rep": 2,
+      "channel": "0x907F6B9Cb452E70F627AA994515714C2713271E7",
+      "open_tx": "fbe4ef896ac0cb582c030a0a0382d7b8ec649c128454c705a957d9978a2500fb",
+      "gasUsed": 178856,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521623855364
+    },
+    {
+      "size_pct": "2",
+      "position": "late",
+      "rep": 0,
+      "channel": "0xB959B531A866468E3ED3C9F73A05dDf1a343F003",
+      "open_tx": "a8551d253357e586333bc7e8b2b9ed98ab9e17394184d43b11c89654586dd4ad",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "2",
+      "position": "late",
+      "rep": 1,
+      "channel": "0xa1C1988358F38a7f76F01ddD17Ea05BEe72312C9",
+      "open_tx": "04f2426366c36d80c166e0885512518043b6159155baa0eef64dcf956ac172b1",
+      "gasUsed": 178856,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521623855364
+    },
+    {
+      "size_pct": "2",
+      "position": "late",
+      "rep": 2,
+      "channel": "0x44F46981663e966aCF7598B9744075f235422Ca1",
+      "open_tx": "53935291354e0aeedd52f00f8a360d96a3f43a55d967e9dee0ee458dd770d155",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "8",
+      "position": "early",
+      "rep": 0,
+      "channel": "0x2F8DE95424960eB5793d940E464c311CF12151DA",
+      "open_tx": "ea747ca9a8715c6a7909736cafd336a7fcca1f91ce3ba211418b18a7882fae99",
+      "gasUsed": 178856,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521623855364
+    },
+    {
+      "size_pct": "8",
+      "position": "early",
+      "rep": 1,
+      "channel": "0x0e1A5B8333a009d0995A557c673D84b1831AA0bf",
+      "open_tx": "34453a2296ca4033f700b717e7904c62cd43c5d94190145eab9b309c00b90114",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "8",
+      "position": "early",
+      "rep": 2,
+      "channel": "0x59392c3D6D81769891208D53F1BE49075F0f55CF",
+      "open_tx": "7fa65a4992c038556d748e0f7943eb3c2fb6bac45bec04d9f064680be9aa2676",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "8",
+      "position": "late",
+      "rep": 0,
+      "channel": "0x459247F28106D56484C181d232E275b59A27b89C",
+      "open_tx": "6a73ab98a6cd21f779536123184300fdcec28c9e1133cef01a55dc985e062824",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "8",
+      "position": "late",
+      "rep": 1,
+      "channel": "0x8D3B67Ca43f71a35db5811642137BF61cBbA6153",
+      "open_tx": "5a65bb5c5c4e545331e903520ca083f5fb07ac79930604ab5a26281ccdf47349",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "8",
+      "position": "late",
+      "rep": 2,
+      "channel": "0x73d207c1AB9Bd322c8789f6a49f7704d59482506",
+      "open_tx": "07da376b485512df07d0e39a8eaee6967750e19444ba346dd66342c08c103252",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "30",
+      "position": "early",
+      "rep": 0,
+      "channel": "0x2aa275c6BE2651438aa03faA95b0B83546aFeE44",
+      "open_tx": "b9c584556bed9f0c2b722a8fa9be2023d1094929dfa2b758135dd41b302421df",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 448487855364,
+      "fee_wei": 1521695855364
+    },
+    {
+      "size_pct": "30",
+      "position": "early",
+      "rep": 1,
+      "channel": "0x8440060745911028AaE4E53755Cf609ec0c88E68",
+      "open_tx": "c330a453ba4e842c3c876cc7f5a312fa1ad634d92ee8ba7894de5fd4790d39b8",
+      "gasUsed": 178844,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 443485084840,
+      "fee_wei": 1516549084840
+    },
+    {
+      "size_pct": "30",
+      "position": "early",
+      "rep": 2,
+      "channel": "0x178BC7eb3D9eba919483D18099FB01ACDBA1c813",
+      "open_tx": "46208cbd9321194abf82c0214aa6d44fbce9b19654808d2a01f6fa8eb53045ca",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 446674584012,
+      "fee_wei": 1519882584012
+    },
+    {
+      "size_pct": "30",
+      "position": "late",
+      "rep": 0,
+      "channel": "0x051C9239569C210E52dE4f02BAc97069B0C26E2B",
+      "open_tx": "17ec54f42fc57e317e709a59880690e6a34ee8deacc42498736773f2ea81d40f",
+      "gasUsed": 178844,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 443485084840,
+      "fee_wei": 1516549084840
+    },
+    {
+      "size_pct": "30",
+      "position": "late",
+      "rep": 1,
+      "channel": "0x87Dd09cC079D07500C73b98dD0D6Cb1235694ec5",
+      "open_tx": "16c5d792c8e0cdb07f482447bedc9c175903c59909d47b7d9416a7a82995bd3a",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 443485084840,
+      "fee_wei": 1516693084840
+    },
+    {
+      "size_pct": "30",
+      "position": "late",
+      "rep": 2,
+      "channel": "0x6a4ED77A77A6EB82B6eaB902f17cD64ccf8561A7",
+      "open_tx": "79f36f118aa4140002dc464f01cfcce7cc081b4be3e52c2d8b2ffecfefae6593",
+      "gasUsed": 178868,
+      "effectiveGasPrice": 6000000,
+      "l1Fee": 443485084840,
+      "fee_wei": 1516693084840
+    }
+  ],
+  "funder_balance_after": 12578490285899240,
+  "spent_fees_plus_deposits_wei": 117409288693492,
+  "skipped": []
+}

@@ -30,6 +30,7 @@ subtracted from anything) and nothing else.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from dataclasses import dataclass
@@ -204,13 +205,16 @@ class HttpTransport:
 
         self.last_response: dict[str, Any] | None = None
         self.last_marks: DeviceMarks | None = None
+        # v3 F4: the link mode and one measured handshake (set by transport_from_env).
+        self.tls = "off"
+        self.tls_handshake: dict[str, Any] | None = None
 
     @property
     def last_rtt_ns(self) -> int | None:
         """Round trip of the most recent POST, or None if none has completed."""
         return self.last_marks.rtt_ns if self.last_marks else None
 
-    def build_request(self, signed: SignedVoucher, *, close: bool = False) -> dict[str, Any]:
+    def build_request(self, signed: SignedVoucher, *, close: bool = False, hold: bool = False) -> dict[str, Any]:
         """Map the device's wire payload onto the gateway's request schema."""
         wire = signed.to_wire()
         body: dict[str, Any] = {
@@ -221,7 +225,16 @@ class HttpTransport:
             # more than the resolution being thrown away here.
             "t0": wire["marks"]["t0_ns"] / 1e9,
             "t1": wire["marks"]["t1_ns"] / 1e9,
+            # v3 F2: the plaintext service fact and its profile, so the gateway can
+            # recompute serviceRef and check amount and rate instead of trusting them.
+            "profile": wire.get("profile"),
+            "service": wire["service"],
         }
+        if hold:
+            # Channel mode: checked and kept by the gateway, no transaction, and no
+            # merchant countersignature needed (nothing is submitted).
+            body["hold"] = True
+            return body
         if close:
             # Ask for close() rather than settle(): the last voucher of a
             # channel both pays the merchant and returns the remainder.
@@ -230,14 +243,14 @@ class HttpTransport:
             body["sigMerchant"] = self.countersign(signed.voucher)
         return body
 
-    def send(self, signed: SignedVoucher, *, close: bool = False) -> dict[str, Any]:
+    def send(self, signed: SignedVoucher, *, close: bool = False, hold: bool = False) -> dict[str, Any]:
         """POST one voucher and return the gateway's `RelayResult` as a dict.
 
         Raises `GatewayError` on a refusal or a dead gateway. A voucher that was
         accepted but not submitted is *not* an error - that is calldata-only
         mode, and the caller reads `submitted` to tell the two apart.
         """
-        body = self.build_request(signed, close=close)
+        body = self.build_request(signed, close=close, hold=hold)
         endpoint = f"{self.url}/voucher"
 
         # Both clocks, at both ends of the exchange. `t4_dev` is mark t4 taken
@@ -300,3 +313,34 @@ class HttpTransport:
             return response.json()
         except requests.RequestException as exc:
             raise GatewayError(f"gateway health check failed: {exc}") from exc
+
+
+def transport_from_env(env: dict[str, str] | None = None, *, timeout: float = DEFAULT_TIMEOUT_S) -> HttpTransport:
+    """The device -> gateway transport, v3 F4.
+
+    `GATEWAY_URL=https://...`: TLS 1.3, trusting only the project CA
+    (`DEVICE_TLS_CA`, default <repo>/certs/ca.pem); with `DEVICE_TLS_CERT` /
+    `DEVICE_TLS_KEY` the device also presents a client certificate (mTLS). One
+    handshake is measured on a probe connection (`tls_handshake`), and the keep-alive
+    data connection is opened by the caller's first request (GET /health or
+    /channel), never by a voucher.
+
+    `http://...` is refused unless `ALLOW_PLAINTEXT_HTTP=1` (explicit legacy flag).
+    A failed handshake raises; there is no fallback to plain HTTP.
+    """
+    from tls import client_context, client_session, measure_handshake, require_scheme
+
+    e = os.environ if env is None else env
+    url = e["GATEWAY_URL"]
+    allow_plain = (e.get("ALLOW_PLAINTEXT_HTTP") or "").strip().lower() in ("1", "true", "yes")
+    if require_scheme(url, allow_plain=allow_plain, what="GATEWAY_URL") == "off":
+        return HttpTransport(url, timeout=timeout)
+    repo = _HERE.parent.parent
+    ca = e.get("DEVICE_TLS_CA") or str(repo / "certs" / "ca.pem")
+    cert = e.get("DEVICE_TLS_CERT") or None
+    key = e.get("DEVICE_TLS_KEY") or None
+    t = HttpTransport(url, timeout=timeout, session=client_session(ca, cert, key))
+    t.tls = "mtls" if cert else "tls"
+    h = measure_handshake(url, client_context(ca, cert, key), timeout=timeout)
+    t.tls_handshake = {"tcpMs": h.tcp_ms, "tlsMs": h.tls_ms, "version": h.version}
+    return t

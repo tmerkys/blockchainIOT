@@ -25,15 +25,20 @@ import {VoucherLib, Voucher} from "./VoucherLib.sol";
 contract PaymentChannel is VoucherLib {
     using ECDSA for bytes32;
 
+    /// @dev `closed` and `payout` share one storage slot (1 + 20 bytes). `settle()`
+    ///      already loads that slot for the `!closed` check, so paying `payout`
+    ///      costs no extra SLOAD. Getter order: existing indices 0–7 are unchanged,
+    ///      `payout` is appended at index 8.
     struct Channel {
         address device; // signs the service fact
         address gateway; // relays and pays gas, never a unilateral spender
-        address merchant; // charging station operator, receives the funds
+        address merchant; // charging station operator: SIGNS, does not receive (v3)
         address funder; // escrowed the deposit; the only refund destination
         uint256 deposit; // total escrowed at open()
-        uint256 paid; // cumulative amount already released to the merchant
+        uint256 paid; // cumulative amount already released to `payout`
         uint256 nonce; // highest voucher nonce settled so far
         bool closed; // once true, no further settle() or close()
+        address payout; // receives every payment; fixed at open(), never changeable
     }
 
     mapping(address => Channel) public channels;
@@ -43,22 +48,54 @@ contract PaymentChannel is VoucherLib {
     uint256 private _channelIndex;
 
     event ChannelOpened(
-        address indexed channel, address indexed device, address gateway, address merchant, uint256 deposit
+        address indexed channel,
+        address indexed device,
+        address gateway,
+        address merchant,
+        uint256 deposit,
+        address payout
     );
 
     event Settled(
-        address indexed channel, bytes32 indexed serviceRef, uint256 nonce, uint256 cumulativeAmount, uint256 delta
+        address indexed channel,
+        bytes32 indexed serviceRef,
+        uint256 nonce,
+        uint256 cumulativeAmount,
+        uint256 delta,
+        address payout
     );
 
-    event ChannelClosed(address indexed channel, uint256 paidTotal, uint256 refunded);
+    event ChannelClosed(address indexed channel, uint256 paidTotal, uint256 refunded, address payout);
 
     constructor() VoucherLib("MagisVoucher", "1") {}
 
-    /// @notice Escrow `msg.value` and register the three signers for a new channel.
+    /// @notice Escrow `msg.value` and register the three signers and the payout
+    ///         address for a new channel.
+    /// @param  payout          Where every payment goes. Separate from `merchant` so a
+    ///                         stolen merchant *signing* key cannot redirect funds (v3, F1).
+    /// @param  consentDeadline Last timestamp at which the consent may be used (inclusive,
+    ///                         like a voucher's deadline). An old consent cannot open
+    ///                         channels forever, e.g. after the merchant rotates its payout.
+    /// @param  merchantConsent The merchant's EIP-712 signature over
+    ///                         `OpenTerms(device, gateway, merchant, payout, deadline)`. Without
+    ///                         it a funder could name its own address as `payout` and be paid
+    ///                         back its own deposit for service it received.
     /// @return channel The channel id, also emitted in `ChannelOpened`.
-    function open(address device, address gateway, address merchant) external payable returns (address channel) {
+    function open(
+        address device,
+        address gateway,
+        address merchant,
+        address payout,
+        uint64 consentDeadline,
+        bytes calldata merchantConsent
+    ) external payable returns (address channel) {
         require(device != address(0) && gateway != address(0) && merchant != address(0), "zero signer");
+        require(payout != address(0), "zero payout");
         require(msg.value > 0, "empty deposit");
+        require(block.timestamp <= consentDeadline, "consent expired");
+
+        bytes32 terms = _hashTypedDataV4(_hashOpenTerms(device, gateway, merchant, payout, consentDeadline));
+        require(terms.recoverCalldata(merchantConsent) == merchant, "bad merchant consent");
 
         channel = address(uint160(uint256(keccak256(abi.encode(device, gateway, merchant, _channelIndex++)))));
 
@@ -73,10 +110,13 @@ contract PaymentChannel is VoucherLib {
             deposit: msg.value,
             paid: 0,
             nonce: 0,
-            closed: false
+            closed: false,
+            // Written once, here. No function writes it again: the only way to
+            // pay elsewhere is a new channel, which needs fresh merchant consent.
+            payout: payout
         });
 
-        emit ChannelOpened(channel, device, gateway, merchant, msg.value);
+        emit ChannelOpened(channel, device, gateway, merchant, msg.value, payout);
     }
 
     /// @notice Release the delta between the voucher's cumulative total and what
@@ -91,8 +131,8 @@ contract PaymentChannel is VoucherLib {
         Channel storage ch = channels[v.channel];
         uint256 delta = _applyVoucher(ch, v, sigDevice, sigGateway, sigMerchant);
 
-        (bool ok,) = ch.merchant.call{value: delta}("");
-        require(ok, "merchant transfer failed");
+        (bool ok,) = ch.payout.call{value: delta}("");
+        require(ok, "payout transfer failed");
     }
 
     /// @notice Settle the final voucher and return the unspent deposit to the funder.
@@ -113,17 +153,17 @@ contract PaymentChannel is VoucherLib {
         uint256 delta = _applyVoucher(ch, v, sigDevice, sigGateway, sigMerchant);
 
         uint256 refund = ch.deposit - ch.paid;
-        address merchant = ch.merchant;
+        address payout = ch.payout;
         address funder = ch.funder;
 
         // Closed before any value moves: the two external calls below are the
         // only reentrancy surface, and both find `closed` already true.
         ch.closed = true;
 
-        emit ChannelClosed(v.channel, ch.paid, refund);
+        emit ChannelClosed(v.channel, ch.paid, refund, payout);
 
-        (bool paidOk,) = merchant.call{value: delta}("");
-        require(paidOk, "merchant transfer failed");
+        (bool paidOk,) = payout.call{value: delta}("");
+        require(paidOk, "payout transfer failed");
 
         if (refund > 0) {
             // To the funder, never to msg.sender. The gateway submits this
@@ -138,7 +178,7 @@ contract PaymentChannel is VoucherLib {
     /// @dev Shared precondition checks and state update for `settle()` and `close()`.
     ///      Factored so the two can never drift apart: a check that guarded settlement
     ///      but not closing would be a way to move funds that the audit of `settle()`
-    ///      alone would not reveal. Returns the delta owed to the merchant.
+    ///      alone would not reveal. Returns the delta owed to `payout`.
     function _applyVoucher(
         Channel storage ch,
         Voucher calldata v,
@@ -163,6 +203,6 @@ contract PaymentChannel is VoucherLib {
         ch.paid = v.cumulativeAmount;
         ch.nonce = v.nonce;
 
-        emit Settled(v.channel, v.serviceRef, v.nonce, v.cumulativeAmount, delta);
+        emit Settled(v.channel, v.serviceRef, v.nonce, v.cumulativeAmount, delta, ch.payout);
     }
 }

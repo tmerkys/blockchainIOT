@@ -1,0 +1,46 @@
+wifi,a,b,metric,n_a,n_b,mean_a,mean_b,diff_b_minus_a,diff_ci_low,diff_ci_high,t,df,p
+controlled,V0,V1,latency_ms,30,30,932.3,919,-13.28,-63.33,36.77,-0.5315,56.55,0.5972
+controlled,V0,V1,signing_ms,30,30,13.71,13.85,0.1347,-0.1375,0.4068,0.9906,57.8,0.326
+controlled,V0,V1,network_ms,30,30,13.53,12.43,-1.098,-4.266,2.069,-0.6953,53.93,0.4899
+controlled,V0,V1,gw_pre_broadcast_ms,30,30,685.8,709.9,24.09,-4.856,53.03,1.667,55.82,0.1011
+controlled,V0,V1,chain_ms,30,30,206,182.7,-23.25,-67.68,21.18,-1.047,57.9,0.2993
+controlled,V1,V2,latency_ms,30,30,919,925.9,6.896,-40.71,54.5,0.29,57.7,0.7728
+controlled,V1,V2,signing_ms,30,30,13.85,13.86,0.01497,-0.2817,0.3116,0.101,57.33,0.9199
+controlled,V1,V2,network_ms,30,30,12.43,12.46,0.02573,-2.721,2.772,0.01875,57.91,0.9851
+controlled,V1,V2,gw_pre_broadcast_ms,30,30,709.9,707.3,-2.649,-32.98,27.68,-0.1749,57.54,0.8618
+controlled,V1,V2,chain_ms,30,30,182.7,192.2,9.507,-35.46,54.47,0.4232,57.98,0.6737
+controlled,V1,V2,merchant_ms,30,30,26.55,28.19,1.639,-2.593,5.871,0.7775,51.03,0.4405
+controlled,V2,V3,latency_ms,30,30,925.9,921.8,-4.131,-52.74,44.48,-0.1701,57.95,0.8655
+controlled,V2,V3,signing_ms,30,30,13.86,13.75,-0.1155,-0.4182,0.1873,-0.7635,57.76,0.4483
+controlled,V2,V3,network_ms,30,30,12.46,14.81,2.354,-0.8054,5.513,1.493,55.48,0.1411
+controlled,V2,V3,gw_pre_broadcast_ms,30,30,707.3,701.7,-5.521,-36.04,25,-0.3622,57.42,0.7185
+controlled,V2,V3,chain_ms,30,30,192.2,191.4,-0.849,-45.79,44.09,-0.03782,57.98,0.97
+controlled,V2,V3,merchant_ms,30,30,28.19,25.35,-2.833,-6.73,1.064,-1.468,41.37,0.1497
+controlled,V0,V3,latency_ms,30,30,932.3,921.8,-10.52,-61.52,40.48,-0.4129,57.22,0.6812
+controlled,V0,V3,signing_ms,30,30,13.71,13.75,0.03417,-0.2447,0.313,0.2453,57.38,0.8071
+controlled,V0,V3,network_ms,30,30,13.53,14.81,1.281,-2.243,4.805,0.7277,57.96,0.4697
+controlled,V0,V3,gw_pre_broadcast_ms,30,30,685.8,701.7,15.91,-13.23,45.06,1.094,55.58,0.2787
+controlled,V0,V3,chain_ms,30,30,206,191.4,-14.59,-59,29.82,-0.6577,57.9,0.5133
+default,V0,V3,latency_ms,30,30,915.4,931.8,16.45,-40.4,73.29,0.5806,51.57,0.564
+default,V0,V3,signing_ms,30,30,13.97,13.96,-0.01597,-0.3483,0.3163,-0.09618,57.96,0.9237
+default,V0,V3,network_ms,30,30,12.53,12.11,-0.4199,-4.026,3.187,-0.2331,57.65,0.8165
+default,V0,V3,gw_pre_broadcast_ms,30,30,686.7,693.3,6.581,-24.39,37.56,0.4275,46.84,0.671
+default,V0,V3,chain_ms,30,30,188.8,212.4,23.56,-19.12,66.24,1.106,56.89,0.2736
+controlled,V3,V3cc,latency_ms,30,30,921.8,917.4,-4.403,-61.71,52.9,-0.1541,53.27,0.8781
+controlled,V3,V3cc,latency_plus_verify_ms,30,30,941.4,919.3,-22.06,-79.35,35.23,-0.7721,53.27,0.4435
+controlled,V3,V3cc,signing_ms,30,30,13.75,2.629,-11.12,-11.41,-10.83,-77.06,57.95,4.35e-60
+controlled,V3,V3cc,t_receipt_verify_ms,30,30,19.6,1.949,-17.66,-17.8,-17.51,-253.8,34.23,1.234e-57
+controlled,V3,V3cc,network_ms,30,30,14.81,11.43,-3.382,-6.184,-0.5799,-2.432,44.15,0.01913
+controlled,V3,V3cc,merchant_ms,30,30,25.35,24.39,-0.9606,-2.753,0.8314,-1.086,37.45,0.2846
+controlled,V3,V3cc,gw_pre_broadcast_ms,30,30,701.7,697.3,-4.441,-46.03,37.15,-0.2145,49.88,0.831
+controlled,V3,V3cc,chain_ms,30,30,191.4,205.9,14.54,-27.31,56.38,0.6958,56.29,0.4894
+default-vs-controlled,V0 controlled,V0 default,latency_ms,30,30,932.3,915.4,-16.92,-77.19,43.35,-0.5624,55.78,0.5761
+default-vs-controlled,V0 controlled,V0 default,network_ms,30,30,13.53,12.53,-1.002,-4.518,2.515,-0.5702,57.94,0.5707
+default-vs-controlled,V3 controlled,V3 default,latency_ms,30,30,921.8,931.8,10.04,-36.73,56.82,0.4298,57.86,0.6689
+default-vs-controlled,V3 controlled,V3 default,network_ms,30,30,14.81,12.11,-2.703,-6.316,0.9107,-1.497,57.68,0.1397
+default-vs-controlled,V3 controlled,V3 default,signing_ms,30,30,13.75,13.96,0.2097,-0.1013,0.5208,1.35,57.27,0.1823
+default-vs-controlled,V3 controlled,V3 default,t_receipt_verify_ms,30,30,19.6,19.67,0.06537,-0.1164,0.2472,0.7198,57.67,0.4746
+truedefault-vs-controlled,V3 controlled,V3 truedefault,latency_ms,30,30,921.8,950,28.28,-26.27,82.82,1.039,55.17,0.3035
+truedefault-vs-controlled,V3 controlled,V3 truedefault,network_ms,30,30,14.81,13.69,-1.121,-3.885,1.642,-0.8188,42.35,0.4175
+truedefault-vs-controlled,V3 controlled,V3 truedefault,signing_ms,30,30,13.75,18.77,5.025,1.438,8.611,2.865,29.2,0.00766
+truedefault-vs-controlled,V3 controlled,V3 truedefault,t_receipt_verify_ms,30,30,19.6,32.2,12.6,6.273,18.93,4.073,29.03,0.0003276

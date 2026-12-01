@@ -9,7 +9,7 @@ the Pi for a measurement session (so every voucher is still signed on the real
 device hardware; the K processes share the Pi's 4 cores), or locally on the
 laptop for a smoke test against anvil. Each process is one device with its
 own key, its own channel and its own overlay env file; they share the Pi's
-base `.env` only for `GATEWAY_URL` and the merchant countersigning key.
+base `.env` only for `GATEWAY_URL` (v3 F3: no merchant key on the device).
 
 Same contract as `run_batch.py`, whose record builder it reuses: one JSON
 line per run on stdout, flushed; humans on stderr; a `.jsonl` backup. The
@@ -43,7 +43,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
 from run_batch import (  # noqa: E402
     STATUS_ERROR,
     STATUS_REFUSED,
@@ -53,9 +53,10 @@ from run_batch import (  # noqa: E402
     build_record,
     classify,
     route_iface,
+    ReceiptGuard,
+    reject_code_of,
 )
 from run_tick import ENV_FILE, load_env  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
 from transport.http_client import GatewayError, HttpTransport  # noqa: E402
 
 LOG_DIR = _HERE.parent / "experiments" / "device_log"
@@ -107,25 +108,24 @@ def main(argv: list[str] | None = None) -> int:
     gateway_host = urlparse(gateway_url).hostname or ""
     config = AgentConfig.from_env()
     account = load_account()
-    from run_tick import merchant_countersigner  # same import run_batch uses
+    # v3 F3: the merchant service countersigns, asked by the gateway (column stays, 0).
+    countersign = CpuTimedCountersign(None)
+    from transport.http_client import transport_from_env
 
-    countersign, _ = merchant_countersigner(
-        os.environ["MERCHANT_PRIVATE_KEY"], config.chain_id, config.verifying_contract
-    )
-    countersign = CpuTimedCountersign(countersign)
-    transport = HttpTransport(gateway_url, countersign=countersign, timeout=args.timeout)
+    transport = transport_from_env(None, timeout=args.timeout)  # v3 F4: TLS unless legacy flag
 
     state = transport.channel_state(config.channel)
     if not state.get("exists") or state.get("closed"):
         raise SystemExit(f"channel {config.channel} is missing or closed")
     if str(state.get("device", "")).lower() != account.address.lower():
         raise SystemExit(f"channel {config.channel} names another device")
+    guard = ReceiptGuard(dict(os.environ), config, state)  # v3 F5
     agent = DeviceAgent(account=account, config=config, transport=transport)
     agent.resume_from(paid=int(state["paid"]), nonce=int(state["nonce"]))
 
     seed = args.seed if args.seed is not None else int.from_bytes(os.urandom(4), "big")
     rng = random.Random(seed)
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=seed)
     meter.start_session()
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(rng.uniform(args.gap_min, args.gap_max))
         close = args.close_last and run == args.n
         iface = route_iface(gateway_host) if args.expect_iface else None
-        signed = marks = result = None
+        signed = marks = result = rc = reject_code = None
         error = None
         cpu: dict[str, int | None] = {}
         if args.expect_iface and iface != args.expect_iface:
@@ -160,7 +160,9 @@ def main(argv: list[str] | None = None) -> int:
                 cpu["sign"] = time.process_time_ns() - c0
                 result = transport.send(signed, close=close)
                 status = status_of(result)
+                status, rc = guard.check(result, signed, status)  # v3 F5
             except GatewayError as exc:
+                reject_code = reject_code_of(exc)
                 body = exc.body if isinstance(exc.body, dict) else {}
                 if body.get("failure"):
                     # Accepted, then the transaction failed: the pipelining
@@ -183,7 +185,10 @@ def main(argv: list[str] | None = None) -> int:
 
         record = build_record(
             run=run, iface=iface, signed=signed, marks=marks, result=result,
-            status=status, error=error, cpu=cpu,
+            status=status, error=error, cpu=cpu, profile=config.profile_id,
+            tls=transport.tls,
+            tls_handshake_ms=(transport.tls_handshake or {}).get("tlsMs") if run == 1 else None,
+            receipt=rc, reject_code=reject_code,
         )
         record["device"] = args.device_index
         record["deviceAddress"] = account.address

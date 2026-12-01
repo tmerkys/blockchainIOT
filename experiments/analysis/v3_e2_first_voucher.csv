@@ -1,0 +1,23 @@
+wifi,variant,scope,merchant_meter,n,false_meter_mismatch,upper95_one_sided,upper97_5_one_sided(=two-sided 95% CP),statuses,source
+controlled,V0,first_voucher,False,6,,,,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V0,later,False,24,,,,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V1,first_voucher,True,6,0.0000,0.3930,0.4593,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V1,later,True,24,0.0000,0.1173,0.1425,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V2,first_voucher,True,6,0.0000,0.3930,0.4593,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V2,later,True,24,0.0000,0.1173,0.1425,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V3,first_voucher,True,6,0.0000,0.3930,0.4593,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V3,later,True,24,0.0000,0.1173,0.1425,ok,e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv
+controlled,V3cc,first_voucher,True,6,0.0000,0.3930,0.4593,ok,e2_controlled_V3cc_20261201T150422Z-2d6d05.csv
+controlled,V3cc,later,True,24,0.0000,0.1173,0.1425,ok,e2_controlled_V3cc_20261201T150422Z-2d6d05.csv
+default,V0,first_voucher,False,10,,,,ok,e2_default_V0-V3_20261201T145926Z-474d3f.csv
+default,V0,later,False,20,,,,ok,e2_default_V0-V3_20261201T145926Z-474d3f.csv
+default,V3,first_voucher,True,10,0.0000,0.2589,0.3085,ok,e2_default_V0-V3_20261201T145926Z-474d3f.csv
+default,V3,later,True,20,0.0000,0.1391,0.1684,ok,e2_default_V0-V3_20261201T145926Z-474d3f.csv
+truedefault,V3,first_voucher,True,10,0.0000,0.2589,0.3085,ok,e2_truedefault_V3_20261201T205743Z-658765.csv
+truedefault,V3,later,True,20,0.0000,0.1391,0.1684,ok,e2_truedefault_V3_20261201T205743Z-658765.csv
+controlled,V1+V2+V3+V3cc,first_voucher,True,24,0.0000,0.1173,0.1425,pooled,pooled
+controlled,V1+V2+V3+V3cc,later,True,96,0.0000,0.0307,0.0377,pooled,pooled
+default,V3,first_voucher,True,10,0.0000,0.2589,0.3085,pooled,pooled
+default,V3,later,True,20,0.0000,0.1391,0.1684,pooled,pooled
+truedefault,V3,first_voucher,True,10,0.0000,0.2589,0.3085,pooled,pooled
+truedefault,V3,later,True,20,0.0000,0.1391,0.1684,pooled,pooled

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
+import {OpenHelper} from "./OpenHelper.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 import {PaymentChannel} from "../src/PaymentChannel.sol";
 import {Voucher} from "../src/VoucherLib.sol";
@@ -11,7 +11,7 @@ import {Voucher} from "../src/VoucherLib.sol";
 ///         on-chain transaction — and the abuse cases below are the reason closing
 ///         does not weaken H2: it carries the same 3-of-3 requirement as settle(),
 ///         and the refund can only ever reach the funder.
-contract CloseTest is Test {
+contract CloseTest is OpenHelper {
     bytes32 private constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 private constant VOUCHER_TYPEHASH = keccak256(
@@ -30,10 +30,11 @@ contract CloseTest is Test {
     address internal merchant;
     uint256 internal merchantPk;
     address internal funder;
+    address internal payout;
     address internal stranger;
     uint256 internal strangerPk;
 
-    event ChannelClosed(address indexed channel, uint256 paidTotal, uint256 refunded);
+    event ChannelClosed(address indexed channel, uint256 paidTotal, uint256 refunded, address payout);
 
     function setUp() public {
         (device, devicePk) = makeAddrAndKey("device");
@@ -44,11 +45,11 @@ contract CloseTest is Test {
         // A funder distinct from every signer, mirroring M3/M4 where the deposit
         // comes from a wallet and the device holds no ETH at all.
         funder = makeAddr("funder");
+        payout = makeAddr("payout");
         vm.deal(funder, 100 ether);
 
         pc = new PaymentChannel();
-        vm.prank(funder);
-        channelId = pc.open{value: DEPOSIT}(device, gateway, merchant);
+        channelId = _openAs(pc, funder, DEPOSIT, device, gateway, merchant, payout, merchantPk);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -84,7 +85,7 @@ contract CloseTest is Test {
     }
 
     function _state() internal view returns (uint256 paid, uint256 nonce, bool closed) {
-        (,,,,, paid, nonce, closed) = pc.channels(channelId);
+        (,,,,, paid, nonce, closed,) = pc.channels(channelId);
     }
 
     // ------------------------------------------------------------ happy path
@@ -95,7 +96,7 @@ contract CloseTest is Test {
 
         _close(_voucher(1, total));
 
-        assertEq(merchant.balance, total, "merchant receives the cumulative total");
+        assertEq(payout.balance, total, "payout receives the cumulative total");
         assertEq(funder.balance, funderBefore + (DEPOSIT - total), "funder gets the remainder");
         assertEq(address(pc).balance, 0, "channel is emptied");
 
@@ -112,19 +113,19 @@ contract CloseTest is Test {
         Voucher memory mid = _voucher(5, 1 ether);
         vm.prank(gateway);
         pc.settle(mid, _sign(devicePk, mid), _sign(gatewayPk, mid), _sign(merchantPk, mid));
-        assertEq(merchant.balance, 1 ether);
+        assertEq(payout.balance, 1 ether);
 
         uint256 funderBefore = funder.balance;
         _close(_voucher(9, 4 ether));
 
-        assertEq(merchant.balance, 4 ether, "cumulative, not additive");
+        assertEq(payout.balance, 4 ether, "cumulative, not additive");
         assertEq(funder.balance, funderBefore + (DEPOSIT - 4 ether));
         assertEq(address(pc).balance, 0);
     }
 
     function test_closeEmitsChannelClosed() public {
         vm.expectEmit(true, false, false, true, address(pc));
-        emit ChannelClosed(channelId, 3 ether, DEPOSIT - 3 ether);
+        emit ChannelClosed(channelId, 3 ether, DEPOSIT - 3 ether, payout);
         _close(_voucher(1, 3 ether));
     }
 
@@ -132,7 +133,7 @@ contract CloseTest is Test {
         uint256 funderBefore = funder.balance;
         _close(_voucher(1, DEPOSIT));
 
-        assertEq(merchant.balance, DEPOSIT);
+        assertEq(payout.balance, DEPOSIT);
         assertEq(funder.balance, funderBefore, "no refund when the deposit is fully spent");
         assertEq(address(pc).balance, 0);
     }
@@ -238,13 +239,12 @@ contract CloseTest is Test {
     ///      share the contract's balance, and only per-channel accounting keeps
     ///      them apart.
     function test_closingOneChannelLeavesAnotherIntact() public {
-        vm.prank(funder);
-        address other = pc.open{value: 5 ether}(device, gateway, merchant);
+        address other = _openAs(pc, funder, 5 ether, device, gateway, merchant, payout, merchantPk);
 
         _close(_voucher(1, 2 ether));
 
         assertEq(address(pc).balance, 5 ether, "the other channel's deposit is untouched");
-        (,,,, uint256 otherDeposit, uint256 otherPaid,, bool otherClosed) = pc.channels(other);
+        (,,,, uint256 otherDeposit, uint256 otherPaid,, bool otherClosed,) = pc.channels(other);
         assertEq(otherDeposit, 5 ether);
         assertEq(otherPaid, 0);
         assertFalse(otherClosed);

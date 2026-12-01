@@ -1,0 +1,343 @@
+{
+  "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+  "deposit_wei": 300000000000,
+  "cap_wei": 300000000000000,
+  "funder_balance_before": 11866624964351467,
+  "opens": [
+    {
+      "channel": "0x9381D8a1742d9E99A45f0d4150f3B8FaaF322F4b",
+      "tx": "d60d6d8af0c046e6183fc4015175b18d196cac4fae3f9bf8516bd6e7198e1f95",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:30:35+00:00"
+    },
+    {
+      "channel": "0x84f0745B7fEc2f8E0D22dCd28260B0C5f3aEFaa6",
+      "tx": "f50fb453baf84a67a3ad7af634151cb8e889fb17c71c9c7d8b74bb8a67e66a4d",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:30:37+00:00"
+    },
+    {
+      "channel": "0x5cf9Ee018A0F14b81700800b255E8404FFE2719C",
+      "tx": "5eb96c3e4a482c14a5d9bf9e69ca3f280c1ddaa65fcb6fd466426c9cfe4193ed",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7974193592474,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:30:39+00:00"
+    },
+    {
+      "channel": "0x54bAA4D5b3d58F48beA17397D109C25c896e3e2d",
+      "tx": "a24b43d6458ed84d2f5428a076edad3e0f28d843659174951c5596fbccc444a5",
+      "gasUsed": 178868,
+      "l1Fee": 6524015715000,
+      "fee_wei": 7597223715000,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:30:41+00:00"
+    },
+    {
+      "channel": "0x91DBE9d59Feb0291Beb2C88B5c6Fb4b7eaFA1E91",
+      "tx": "79277285f177554b424fff2da2cd785f5651241c4571a99a2d925d26f657a0fb",
+      "gasUsed": 178856,
+      "l1Fee": 6524015715000,
+      "fee_wei": 7597151715000,
+      "projected_wei": 12692245970129,
+      "utc": "2026-12-01T21:30:43+00:00"
+    },
+    {
+      "channel": "0x16e8eA21F91339a091651a31Af2E2dF045F0fA49",
+      "tx": "dfce34cb4c1daddce711af3f4fc03c4903c8aeff84dfa6b7c1d7be49fd6770d6",
+      "gasUsed": 178868,
+      "l1Fee": 6524015715000,
+      "fee_wei": 7597223715000,
+      "projected_wei": 12692317970129,
+      "utc": "2026-12-01T21:30:45+00:00"
+    },
+    {
+      "channel": "0xd7bb3fb0FC1CD35C31C9Ff45D0bFB34dF5ab8120",
+      "tx": "7cb0d0cfccc0a7f843e9679878fb666a33dc6f5293fe86e335d8b1120b602814",
+      "gasUsed": 178868,
+      "l1Fee": 6524015715000,
+      "fee_wei": 7597223715000,
+      "projected_wei": 12692317970129,
+      "utc": "2026-12-01T21:30:47+00:00"
+    },
+    {
+      "channel": "0x3E9527a70385356DdE4730A6fFcB9DCE8B0800C4",
+      "tx": "a3e80c1a7183f96c8ac8f740163237b19fcfae4b347cccdeb14891b9092862c7",
+      "gasUsed": 178868,
+      "l1Fee": 6524015715000,
+      "fee_wei": 7597223715000,
+      "projected_wei": 12692426661674,
+      "utc": "2026-12-01T21:30:49+00:00"
+    },
+    {
+      "channel": "0x176D829E65b6473546784F63127b2fBBA0745Ef1",
+      "tx": "14c7dc999e81af9adf8d7748088bfc4144e2f2e148030d16477b3f4613e17310",
+      "gasUsed": 178868,
+      "l1Fee": 6524015715000,
+      "fee_wei": 7597223715000,
+      "projected_wei": 12692317970129,
+      "utc": "2026-12-01T21:30:51+00:00"
+    },
+    {
+      "channel": "0x98bA04161c55e3Aa6c71F16442dab34d1856ea4a",
+      "tx": "bfa7d5676ecddd547fff2a4b4592ca5c17ac43924e0a81afd76dd809e5a80aed",
+      "gasUsed": 178868,
+      "l1Fee": 6379279945345,
+      "fee_wei": 7452487945345,
+      "projected_wei": 12692317970129,
+      "utc": "2026-12-01T21:30:53+00:00"
+    },
+    {
+      "channel": "0x0D73288b7C2B0c83b73EbC95Bc4DC766227819E1",
+      "tx": "9e1d0cdea78a64ad69da56aa6a1a5f5f00e21c9509b7557604ce8adbdb9def98",
+      "gasUsed": 178868,
+      "l1Fee": 6379279945345,
+      "fee_wei": 7452487945345,
+      "projected_wei": 12441547037595,
+      "utc": "2026-12-01T21:30:54+00:00"
+    },
+    {
+      "channel": "0x6A43461679a0F0D4787b1B70EcE28b1bAdE6b04D",
+      "tx": "1461fbcbd0ba3268fbc605a1b94cc38c80f489dee94fcae2ebeff1981e7e078e",
+      "gasUsed": 178868,
+      "l1Fee": 6379279945345,
+      "fee_wei": 7452487945345,
+      "projected_wei": 12441547037595,
+      "utc": "2026-12-01T21:30:57+00:00"
+    },
+    {
+      "channel": "0x462A2cbe7F59688B699F3D63E1548aBB3c816e3A",
+      "tx": "6e35f47832e23b63f13dcf434549dbd0fe9a73d0f851f68bf1ebd01194fbd351",
+      "gasUsed": 178868,
+      "l1Fee": 6379279945345,
+      "fee_wei": 7452487945345,
+      "projected_wei": 12441547037595,
+      "utc": "2026-12-01T21:30:59+00:00"
+    },
+    {
+      "channel": "0x4e4dD95301fCdFF8fecfa385e6d9Bb7EEC58625a",
+      "tx": "dc03657ace61b2564037e77b2d785c1b4ea13d59ca5367a47a51fe0e4e652d97",
+      "gasUsed": 178868,
+      "l1Fee": 6379279945345,
+      "fee_wei": 7452487945345,
+      "projected_wei": 12441547037595,
+      "utc": "2026-12-01T21:31:01+00:00"
+    },
+    {
+      "channel": "0xC6B01EefF42122e5Fe2a371010BFE0360360abCF",
+      "tx": "6610407d975f328e2a096e481b3fc6c884b2b8379baa862fd5c9aa952d65ad2b",
+      "gasUsed": 178868,
+      "l1Fee": 6379279945345,
+      "fee_wei": 7452487945345,
+      "projected_wei": 12441547037595,
+      "utc": "2026-12-01T21:31:02+00:00"
+    },
+    {
+      "channel": "0x518A1e3b9BcE00776e1F768Fd73F65499bA21f0D",
+      "tx": "03119deb3345d1b6a4896bc1befaeba892161e8dfbbd19cc91df233753a64dfb",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 12441547037595,
+      "utc": "2026-12-01T21:31:04+00:00"
+    },
+    {
+      "channel": "0x17a4F90A133B3Cf2ac1f5A6cdA15A0DC8B81b850",
+      "tx": "4cc7c806e424ee3814a85fdcb8ec765ab22065544e9510c5f06be49ec2240146",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:31:06+00:00"
+    },
+    {
+      "channel": "0xF32Bfc5C8B00ca2d70e4f39EA54Ce3A95e67A845",
+      "tx": "f44a38da6493962ec561726b31e56cd5a99ac64638596b5ebb96c5dc7ca1fe11",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:31:08+00:00"
+    },
+    {
+      "channel": "0x78818c59FA7e7B1B2E71991b24DD10A9C94F24B6",
+      "tx": "a7b12a255e6ad777c38d4b7ca111c10a50ae4351659a693313be3e92a8957c6e",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:31:10+00:00"
+    },
+    {
+      "channel": "0x561490839933ACF3BC34BDFC831C1FAc3D79b8C8",
+      "tx": "6c855aaba0774d6d461f4f28824938cb74d916f147a82d18d30af980fb873a4d",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:31:11+00:00"
+    },
+    {
+      "channel": "0xcE10C3Cc12a71092BB7c62C605700064bc962542",
+      "tx": "27419a1fc8a72ee81f0eb7b7136c15c1e2c06163e1d79812a01731ba9a1033e8",
+      "gasUsed": 178868,
+      "l1Fee": 6875482330476,
+      "fee_wei": 7948690330476,
+      "projected_wei": 13319517471535,
+      "utc": "2026-12-01T21:31:13+00:00"
+    },
+    {
+      "channel": "0x109b5181DcA3A7D45A0D86B881401EC24db99507",
+      "tx": "cd7d64b424c9ec798d160e33c18118fa4ddfbc842334479faaa8b7068b8686ca",
+      "gasUsed": 178868,
+      "l1Fee": 6900385311466,
+      "fee_wei": 7973593311466,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:31:15+00:00"
+    },
+    {
+      "channel": "0xdcB23298B128286B9d6bD2Fe5D7eD8F0d32E40e7",
+      "tx": "e119702a1e39d2264a58ff40681e9c9cdb35fb34ca1180671315d20ee53b250a",
+      "gasUsed": 178868,
+      "l1Fee": 6747299756362,
+      "fee_wei": 7820507756362,
+      "projected_wei": 13344420452525,
+      "utc": "2026-12-01T21:31:17+00:00"
+    },
+    {
+      "channel": "0x6c4f92AbAf28E4ea952851918012F4f8FFb4867D",
+      "tx": "52805a5857b7ab998090909b00bd03005ca88baaab9d34dd5bd7420b32ca1c1c",
+      "gasUsed": 178856,
+      "l1Fee": 6747299756362,
+      "fee_wei": 7820435756362,
+      "projected_wei": 13079110581455,
+      "utc": "2026-12-01T21:31:19+00:00"
+    },
+    {
+      "channel": "0x558b0170d2863992227726ec25082D5419F3D6d5",
+      "tx": "e27f47a8a4fb860def9083d62a9a2c0e2e089feaf1d6e4c78c3d9733f3436d6a",
+      "gasUsed": 178868,
+      "l1Fee": 6747299756362,
+      "fee_wei": 7820507756362,
+      "projected_wei": 13079182581455,
+      "utc": "2026-12-01T21:31:21+00:00"
+    },
+    {
+      "channel": "0x16D2Ef83494e965Bcd654EbAf098854445fbea10",
+      "tx": "0073652aebb96da1ba5f2b199ef808c91c462f9934a783c13a31c8f8cbd3f52d",
+      "gasUsed": 178868,
+      "l1Fee": 6747299756362,
+      "fee_wei": 7820507756362,
+      "projected_wei": 13079182581455,
+      "utc": "2026-12-01T21:31:23+00:00"
+    },
+    {
+      "channel": "0x06DB20aD7EeA2C2EDdE10feF7C301E34469B8129",
+      "tx": "d0a4fc0ff055b3c2c0695126bf0f0c02c27da569aeabadf2c863a7a0e70d9aaa",
+      "gasUsed": 178856,
+      "l1Fee": 6747299756362,
+      "fee_wei": 7820435756362,
+      "projected_wei": 13079110581455,
+      "utc": "2026-12-01T21:31:25+00:00"
+    },
+    {
+      "channel": "0xDF76B6BC7242102A914ACaF0bd09f0a4092EDBeB",
+      "tx": "3128194fd94c038699633c9bdc2324ab07a358641859a33397ba3e422f933fae",
+      "gasUsed": 178856,
+      "l1Fee": 6747299756362,
+      "fee_wei": 7820435756362,
+      "projected_wei": 13079110581455,
+      "utc": "2026-12-01T21:31:27+00:00"
+    },
+    {
+      "channel": "0x5530CDAA15b1a9ED0b82F683E3b06C15C95E00e4",
+      "tx": "6be6b19482fbbe3f05d73e0e41f0020aef1791572168dd6a4b2d442ebc197e04",
+      "gasUsed": 178868,
+      "l1Fee": 5136174654926,
+      "fee_wei": 6209382654926,
+      "projected_wei": 10301356820810,
+      "utc": "2026-12-01T21:39:47+00:00"
+    },
+    {
+      "channel": "0x027F19D44f152409aC7A3242FDF8F1Baa9819b35",
+      "tx": "3315d60decd0a133f2db86b2c6ae5b0b13291f1b9d72b82dbc7dd7daa2e7a67c",
+      "gasUsed": 178868,
+      "l1Fee": 5154777867566,
+      "fee_wei": 6227985867566,
+      "projected_wei": 10319960033450,
+      "utc": "2026-12-01T21:39:49+00:00"
+    },
+    {
+      "channel": "0x7e128D299Be4ac4a9316C28681cC9C22Bd305DD2",
+      "tx": "cbcfa5ee130bc19d3463459ebe50aa4d9858126e9ef0568682f3c5a4682734cd",
+      "gasUsed": 178868,
+      "l1Fee": 4928596681208,
+      "fee_wei": 6002059389240,
+      "projected_wei": 9928075793915,
+      "utc": "2026-12-01T21:39:51+00:00"
+    },
+    {
+      "channel": "0xE7E2A272375002f7E064D9c7EcaEb8E08A9AEC32",
+      "tx": "5813c21599c186d91b3745525bfaa91e4d2996fdea207c62b26425fc0a084f97",
+      "gasUsed": 178868,
+      "l1Fee": 4928596681208,
+      "fee_wei": 6001804681208,
+      "projected_wei": 9928075793915,
+      "utc": "2026-12-01T21:39:53+00:00"
+    },
+    {
+      "channel": "0x6067d39EcA1ADF376f6c2c03792fD4ee6daA2B45",
+      "tx": "d63a73c14a941ef82d424bf8d62f64f61c22c0b298730a06320651bfa80789a6",
+      "gasUsed": 178856,
+      "l1Fee": 4928596681208,
+      "fee_wei": 6001732681208,
+      "projected_wei": 9928003793915,
+      "utc": "2026-12-01T21:39:55+00:00"
+    },
+    {
+      "channel": "0xaf9A023BFcc5f768ea6eE146BDa42921695a57dA",
+      "tx": "0d7de013425ff82ba67bd0cdbd9d31d1d10292beb2e6c358142347a1f183c216",
+      "gasUsed": 178868,
+      "l1Fee": 4928596681208,
+      "fee_wei": 6001804681208,
+      "projected_wei": 9928075793915,
+      "utc": "2026-12-01T21:39:57+00:00"
+    },
+    {
+      "channel": "0xFfFca1e93c255Dfd2Bb5dCdF32374264F7329068",
+      "tx": "768a50f67f51d5489aa7803bff8ba7e268d9d327cc985a909f5eaad0536e79f8",
+      "gasUsed": 178868,
+      "l1Fee": 4928596681208,
+      "fee_wei": 6001804681208,
+      "projected_wei": 9928075793915,
+      "utc": "2026-12-01T21:39:58+00:00"
+    },
+    {
+      "channel": "0x6F751ce5e2a79cE74942Bd317e81e8e015d00074",
+      "tx": "0d261e12d87079e812b855e000147b30b87a3d13516723040dcf07b872c289f2",
+      "gasUsed": 178856,
+      "l1Fee": 4928596681208,
+      "fee_wei": 6001732681208,
+      "projected_wei": 9928003793915,
+      "utc": "2026-12-01T21:40:00+00:00"
+    },
+    {
+      "channel": "0xb2aB8c928b573622CCc59614998202888DdCB8cC",
+      "tx": "1bbdd714205a6e360b94797ffea4de98cf143a509074658ad247b5c8c5e58e52",
+      "gasUsed": 178868,
+      "l1Fee": 5040418740187,
+      "fee_wei": 6113626740187,
+      "projected_wei": 10121820036095,
+      "utc": "2026-12-01T21:40:02+00:00"
+    }
+  ],
+  "spent_wei": 282594592972879,
+  "funder_balance_after": 11584030371378588
+}

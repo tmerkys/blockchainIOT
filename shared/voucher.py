@@ -114,3 +114,153 @@ class Voucher(BaseModel):
                 "deadline": self.deadline,
             },
         }
+
+
+# --- OpenTerms: the merchant's consent to a channel (v3, F1) -----------------
+#
+# Mirrors `OPEN_TERMS_TYPEHASH` in contracts/src/VoucherLib.sol:
+#
+#     OpenTerms(address device,address gateway,address merchant,address payout,uint64 deadline)
+#
+# Same domain as vouchers, so chainId and verifyingContract are bound the same
+# way. `PaymentChannel.open()` recovers this signature and requires it to be the
+# merchant's: a funder cannot name its own address as `payout`. `open()` also
+# rejects it after `deadline` (inclusive), so an old consent cannot be reused forever.
+
+OPEN_TERMS_TYPES: dict[str, list[dict[str, str]]] = {
+    "EIP712Domain": VOUCHER_TYPES["EIP712Domain"],
+    "OpenTerms": [
+        {"name": "device", "type": "address"},
+        {"name": "gateway", "type": "address"},
+        {"name": "merchant", "type": "address"},
+        {"name": "payout", "type": "address"},
+        {"name": "deadline", "type": "uint64"},
+    ],
+}
+
+ZERO_ADDRESS = "0x" + "00" * 20
+
+
+def open_terms_typed_data(
+    *,
+    device: str,
+    gateway: str,
+    merchant: str,
+    payout: str,
+    deadline: int,
+    chain_id: int,
+    verifying_contract: str,
+) -> dict[str, Any]:
+    """EIP-712 typed data for `open()`'s merchant consent."""
+    parties = {"device": device, "gateway": gateway, "merchant": merchant, "payout": payout}
+    for name, addr in parties.items():
+        if not is_address(addr):
+            raise ValueError(f"{name} is not a valid address: {addr!r}")
+    if to_checksum_address(payout) == to_checksum_address(ZERO_ADDRESS):
+        raise ValueError("payout must not be the zero address")
+    if not is_address(verifying_contract):
+        raise ValueError(f"verifying_contract is not a valid address: {verifying_contract!r}")
+    if not 0 <= deadline <= UINT64_MAX:
+        raise ValueError(f"deadline {deadline} out of uint64 range")
+
+    return {
+        "types": OPEN_TERMS_TYPES,
+        "primaryType": "OpenTerms",
+        "domain": {
+            "name": DOMAIN_NAME,
+            "version": DOMAIN_VERSION,
+            "chainId": chain_id,
+            "verifyingContract": to_checksum_address(verifying_contract),
+        },
+        "message": {**{k: to_checksum_address(v) for k, v in parties.items()}, "deadline": deadline},
+    }
+
+
+def sign_open_terms(
+    merchant_key: Any,
+    *,
+    device: str,
+    gateway: str,
+    payout: str,
+    deadline: int,
+    chain_id: int,
+    verifying_contract: str,
+) -> HexBytes:
+    """The merchant's 65-byte consent signature for `open()`.
+
+    `merchant_key` is a private key or an eth_account LocalAccount; the merchant
+    address in the terms is derived from it, so the signer and the named merchant
+    cannot disagree.
+    """
+    from eth_account import Account  # local: keep the module importable without it
+
+    account = merchant_key if hasattr(merchant_key, "sign_typed_data") else Account.from_key(merchant_key)
+    typed = open_terms_typed_data(
+        device=device,
+        gateway=gateway,
+        merchant=account.address,
+        payout=payout,
+        deadline=deadline,
+        chain_id=chain_id,
+        verifying_contract=verifying_contract,
+    )
+    return HexBytes(account.sign_typed_data(full_message=typed).signature)
+
+
+# --- SettlementReceipt: the gateway's signed answer (v3, F5) ----------------------
+#
+#     SettlementReceipt(address channel,uint256 nonce,uint256 cumulativeAmount,
+#                       bytes32 txHash,uint256 chainId)
+#
+# Signed by the gateway's key under the same EIP-712 domain as vouchers (a different
+# typehash, so a receipt signature can never pass as a voucher signature). txHash is
+# zero for a voucher accepted on the hold path (no transaction). The device checks
+# the signer against the gateway address pinned in its own config, so a third party
+# on the network cannot forge "settled". It does NOT protect against the gateway
+# itself lying; scripts/verify_onchain.py is the independent check for that.
+
+RECEIPT_TYPES: dict[str, list[dict[str, str]]] = {
+    "EIP712Domain": VOUCHER_TYPES["EIP712Domain"],
+    "SettlementReceipt": [
+        {"name": "channel", "type": "address"},
+        {"name": "nonce", "type": "uint256"},
+        {"name": "cumulativeAmount", "type": "uint256"},
+        {"name": "txHash", "type": "bytes32"},
+        {"name": "chainId", "type": "uint256"},
+    ],
+}
+
+ZERO_TX_HASH = "0x" + "00" * 32
+
+
+def receipt_typed_data(
+    *, channel: str, nonce: int, cumulative_amount: int, tx_hash: str | bytes | None,
+    chain_id: int, verifying_contract: str,
+) -> dict[str, Any]:
+    tx = HexBytes(tx_hash or ZERO_TX_HASH)
+    if len(tx) != 32:
+        raise ValueError("txHash must be 32 bytes")
+    return {
+        "types": RECEIPT_TYPES,
+        "primaryType": "SettlementReceipt",
+        "domain": {
+            "name": DOMAIN_NAME, "version": DOMAIN_VERSION, "chainId": chain_id,
+            "verifyingContract": to_checksum_address(verifying_contract),
+        },
+        "message": {
+            "channel": to_checksum_address(channel), "nonce": int(nonce),
+            "cumulativeAmount": int(cumulative_amount), "txHash": bytes(tx), "chainId": int(chain_id),
+        },
+    }
+
+
+def sign_receipt(account: Any, **fields: Any) -> HexBytes:
+    return HexBytes(account.sign_typed_data(full_message=receipt_typed_data(**fields)).signature)
+
+
+def recover_receipt_signer(signature: str | bytes, **fields: Any) -> str:
+    from eth_account import Account
+    from eth_account.messages import encode_typed_data
+
+    return Account.recover_message(encode_typed_data(full_message=receipt_typed_data(**fields)),
+                                   signature=HexBytes(signature))

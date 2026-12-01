@@ -32,9 +32,14 @@ Subcommands (all take `--env-file`, default `.env.load`, gitignored):
 
 `.env.load` holds (KEY=value, like `.env`):
   RPC_URL, CHAIN_ID, PAYMENT_CHANNEL_ADDRESS   the deployed PaymentChannel
-  MERCHANT_ADDRESS                             the existing merchant (payee)
+  MERCHANT_ADDRESS                             the existing merchant (third signer)
+  PAYOUT_ADDRESS                               v3: receives the payments (merchant's wallet)
+  MERCHANT_URL                                 v3 F3: the merchant service (consent + countersign);
+                                               MERCHANT_PRIVATE_KEY must NOT be in this file
   LOAD_GATEWAY_PRIVATE_KEY, LOAD_GATEWAY_ADDRESS   from `gateway-key`
-  PRICE_WEI_PER_KWH                            1400000000000 (M4/M5 scaled price)
+  SERVICE_PROFILE                              v3: default ev_charging_scaled (1.4e12 wei/kWh,
+                                               the M4/M5 scaled price); PRICE_WEI_PER_KWH, if
+                                               still present, must agree with it
   CONFIRMATIONS=1, GATEWAY_RECEIPT_TIMEOUT_S=120 (optional)
   LOAD_DEVICE_<i>, LOAD_CHANNEL_<i>            written by `setup`
 It must NOT contain GATEWAY_PRIVATE_KEY: `serve` maps the LOAD_ key onto it,
@@ -54,7 +59,6 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -92,6 +96,12 @@ RECORD_COLUMNS = [
     "cpu_sign_ms", "cpu_countersign_ms", "cpu_device_ms",
     # exp/rpc additions to run_batch.build_record (runner.RPC_RECORD_COLUMNS)
     "rpcHost", "blockTimestamp", "headAtReceipt",
+    # v3 F2-E: service profile id per row; F3: merchant location + round trip
+    "profile", "merchant_location", "merchant_ms",
+    # v3 F4: device link mode, one handshake (first run), merchant link mode
+    "tls", "tls_handshake_ms", "merchant_tls",
+    # v3 F5: signed-response check + its cost; refusal code
+    "receipt", "t_receipt_verify_ms", "reject_code",
     # device/run_load.py additions
     "device", "deviceAddress", "channel", "closed",
     "failure", "txNonce", "nonceEpoch", "inflight", "gapBehind", "nonceResyncs",
@@ -101,6 +111,22 @@ SESSION_COLUMNS = [
     "chain", "chainId", "contract", "gateway", "pipeline",
     "commit", "piCommit", "seed", "startedUtc", "wifiPowersave", "cpuGovernor",
 ]
+
+
+DEFAULT_LOAD_PROFILE = "ev_charging_scaled"
+
+
+def load_profile(env: dict[str, str]):
+    """v3 F2-E: the load runs' service profile (SERVICE_PROFILE in `.env.load`, default
+    the scaled-price ev_charging). A PRICE_WEI_PER_KWH left in the file must agree with
+    it, otherwise every device voucher would fail the gateway's amount check."""
+    from shared.profiles import get_profile
+
+    profile = get_profile(env.get("SERVICE_PROFILE") or DEFAULT_LOAD_PROFILE)
+    legacy = env.get("PRICE_WEI_PER_KWH", "").strip()
+    if legacy and int(legacy) != profile.price_wei:
+        raise SystemExit(f"PRICE_WEI_PER_KWH={legacy} disagrees with profile {profile.id} ({profile.price_wei})")
+    return profile
 
 
 def say(msg: str) -> None:
@@ -260,7 +286,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         raise SystemExit(f"{args.env_file} is missing {missing}")
 
     # Only what the relayer reads, nothing inherited that could retarget it.
-    for k in ("GATEWAY_PRIVATE_KEY", "DEVICE_ADDRESS", "GATEWAY_PIPELINE", "GATEWAY_SUBMIT"):
+    for k in ("GATEWAY_PRIVATE_KEY", "DEVICE_ADDRESS", "GATEWAY_PIPELINE", "GATEWAY_SUBMIT",
+              "GATEWAY_SERVICE_PROFILE", "GATEWAY_POLICY"):
         os.environ.pop(k, None)
     os.environ.update({
         "RPC_URL": env["RPC_URL"],
@@ -271,8 +298,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
         "GATEWAY_SUBMIT": "1",
         "GATEWAY_PIPELINE": "0" if args.no_pipeline else "1",
         "CONFIRMATIONS": env.get("CONFIRMATIONS", "1"),
+        # v3 F2: the gateway checks the same profile the devices price with.
+        "GATEWAY_SERVICE_PROFILE": load_profile(env).id,
+        # v3 F3: countersignatures come from the merchant service.
+        "MERCHANT_URL": env.get("MERCHANT_URL", ""),
     })
-    for opt in ("GATEWAY_RECEIPT_TIMEOUT_S", "RPC_TIMEOUT_S"):
+    for opt in ("GATEWAY_RECEIPT_TIMEOUT_S", "RPC_TIMEOUT_S", "GATEWAY_POLICY"):
         if env.get(opt):
             os.environ[opt] = env[opt]
     # DEVICE_ADDRESS stays unset: in pipelining mode the relayer checks each
@@ -313,7 +344,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     from eth_account import Account
     from web3 import Web3
 
-    from scripts.m2_setup import deploy, load_artifact, open_channel
+    from scripts.m2_setup import consent_deadline, deploy, load_artifact, merchant_consent, open_channel
 
     env = read_env(args.env_file)
     w3 = Web3(Web3.HTTPProvider(env["RPC_URL"], request_kwargs={"timeout": 15}))
@@ -321,7 +352,10 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if w3.eth.chain_id != chain_id:
         raise SystemExit(f"node chain id {w3.eth.chain_id} != {chain_id}")
     gateway = Account.from_key(env["LOAD_GATEWAY_PRIVATE_KEY"])
-    merchant = Web3.to_checksum_address(env["MERCHANT_ADDRESS"])
+    from shared.envcheck import env_address
+
+    merchant = env_address(env, "MERCHANT_ADDRESS")
+    payout = env_address(env, "PAYOUT_ADDRESS")  # v3: the merchant's receiving wallet
     abi, bytecode = load_artifact()
 
     if args.deploy:
@@ -330,12 +364,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
         contract = deploy(w3, gateway, abi, bytecode)
         update_env(args.env_file, {"PAYMENT_CHANNEL_ADDRESS": contract.address})
         env["PAYMENT_CHANNEL_ADDRESS"] = contract.address
-    contract = w3.eth.contract(address=Web3.to_checksum_address(env["PAYMENT_CHANNEL_ADDRESS"]), abi=abi)
+    contract = w3.eth.contract(address=env_address(env, "PAYMENT_CHANNEL_ADDRESS"), abi=abi)
     if not w3.eth.get_code(contract.address):
         raise SystemExit(f"no contract at {contract.address}")
 
     devices = device_addresses(args)
-    price = int(env.get("PRICE_WEI_PER_KWH", SCALED_PRICE_WEI_PER_KWH))
+    price = load_profile(env).price_wei
     planned = plan_per_channel([int(x) for x in args.levels.split(",")], args.n)
     bal = w3.eth.get_balance(gateway.address)
     print(f"  load gateway {gateway.address} balance {bal:,} wei")
@@ -346,23 +380,29 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if chan and env.get(f"LOAD_DEVICE_{i}", "").lower() == device.lower() and not args.reopen:
             print(f"  dev{i}: reusing channel {chan}")
         else:
-            if device in (gateway.address, merchant):
-                raise SystemExit(f"dev{i} {device} is one of the other signers")
+            if device in (gateway.address, merchant, payout):
+                raise SystemExit(f"dev{i} {device} is one of the other signers or the payout")
             deposit = (args.deposit_wei if args.deposit_wei is not None
                        else math.ceil(planned.get(i, 0) * args.margin) * tick_wei(price))
-            chan = open_channel(w3, contract, gateway, device, gateway.address, merchant, deposit)
+            # One consent per device: OpenTerms names the device. v3 F3: from the
+            # merchant service (MERCHANT_URL), never a key on this PC.
+            signer, consent, deadline = merchant_consent(
+                {k: v for k, v in env.items() if k != "MERCHANT_OPEN_CONSENT"},
+                device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
+                contract=contract.address, deadline=consent_deadline(w3, 3600),
+            )
+            if signer != merchant:
+                raise SystemExit(f"merchant service signs as {signer}, not MERCHANT_ADDRESS {merchant}")
+            chan = open_channel(w3, contract, gateway, device, gateway.address, merchant, deposit,
+                                payout, consent, deadline)
             update_env(args.env_file, {f"LOAD_DEVICE_{i}": device, f"LOAD_CHANNEL_{i}": chan})
         overlay = {
             "CHANNEL_ADDRESS": chan,
             "VERIFYING_CONTRACT": contract.address,
             "CHAIN_ID": str(chain_id),
-            "PRICE_WEI_PER_KWH": str(price),
+            "SERVICE_PROFILE": load_profile(env).id,  # v3 F2-E: price comes from the profile
             "GATEWAY_URL": args.device_gateway_url,
         }
-        if args.local:
-            # Smoke only: the local devices have no base .env to take the
-            # merchant key from, so it comes from the (anvil) env file.
-            overlay["MERCHANT_PRIVATE_KEY"] = env["MERCHANT_PRIVATE_KEY"]
         text = "".join(f"{k}={v}\n" for k, v in overlay.items())
         if args.local:
             (args.local / f".env.load.dev{i}.channel").write_text(text, encoding="utf-8")
@@ -376,8 +416,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 
 def gateway_health(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(f"{url}/health", timeout=10) as resp:
-        return json.load(resp)
+    from shared.tls import get_json  # v3 F4: https, pinned to the project CA
+
+    return get_json(f"{url}/health")
 
 
 def git(*args: str) -> str:
@@ -514,13 +555,14 @@ def preflight(args: argparse.Namespace) -> dict[str, Any]:
 def check_channels(args: argparse.Namespace, k: int, n_total: dict[int, int]) -> None:
     """Every channel exists, names the load gateway, and can cover its ticks."""
     env = read_env(args.env_file)
-    price = int(env.get("PRICE_WEI_PER_KWH", SCALED_PRICE_WEI_PER_KWH))
+    price = load_profile(env).price_wei
     for i in range(1, k + 1):
         chan = env.get(f"LOAD_CHANNEL_{i}")
         if not chan:
             raise SystemExit(f"no LOAD_CHANNEL_{i}: run setup --k {k}")
-        with urllib.request.urlopen(f"{args.gateway}/channel/{chan}", timeout=10) as resp:
-            st = json.load(resp)
+        from shared.tls import get_json  # v3 F4
+
+        st = get_json(f"{args.gateway}/channel/{chan}")
         if not st["exists"] or st["closed"]:
             raise SystemExit(f"channel {i} {chan} missing or closed")
         if st["gateway"].lower() != env["LOAD_GATEWAY_ADDRESS"].lower():
@@ -705,7 +747,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--levels", default="1,2,4,8")
     s.add_argument("--n", type=int, default=None, help="runs per device (default: max(10, ceil(30/K)))")
     s.add_argument("--transport", default="wifi", choices=["wifi", "eth"])
-    s.add_argument("--gateway", default="http://127.0.0.1:8001", help="load gateway, laptop side")
+    s.add_argument("--gateway", default="https://127.0.0.1:8001", help="load gateway, laptop side (v3 F4: https)")
     s.add_argument("--local", type=Path, default=None, help="smoke: run devices locally from this dir")
     s.add_argument("--pi-host", default=None)
     s.add_argument("--keep-links", action="store_true", help="do not switch the Pi's other link off")

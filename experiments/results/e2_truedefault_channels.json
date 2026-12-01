@@ -1,0 +1,28 @@
+{
+  "device": "0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8",
+  "gateway": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324",
+  "legacy_merchant": "0xe6031146256a4B2dDF421efDAde9572198e44E84",
+  "v2_contract": "0xb746530c7e38aB163dE7238f70FE1e91c5E14bF9",
+  "v3_contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+  "payout": "0x24744b1a9e9A195704a59AA74186829338df61d5",
+  "opened_utc": "2026-12-01T16:49:02+00:00",
+  "channels": {
+    "V1": "0x431C99840D60b6FfA9dc42Bee858A71Cc8716b7F",
+    "V2": "0x4707E1d658D2C1941650CCF446E3F7270A52b817",
+    "V3": "0x6AEfff48007D85e08dD0cD307003346b332b4E97",
+    "E3v3": "0x1c3236aA47A7155cAbA7955d7c7d1136C9d41138",
+    "V0": "0x3a3534e35C31d1770d0630104b7cB7c6c9230069",
+    "E3v2": "0xb40FDA22BCE4702bCe340b7F6Ac9F8F4752e1103"
+  },
+  "txs": {
+    "V3": "2dce3bab305f57d6fa26a4f8e3b7919acca4a41b7d3b59825f10b55afb090e4d"
+  },
+  "note": "2026-12-01 truly-default E2 session (V3 only): V3 points at a fresh channel; other entries copied from e2_channels.json",
+  "open": {
+    "gasUsed": 178868,
+    "effectiveGasPrice": 6000000,
+    "l1Fee": 2887006066086,
+    "deposit": 10000000000000,
+    "funder_balance_before": 12578490285899240
+  }
+}

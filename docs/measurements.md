@@ -1089,3 +1089,548 @@ Load key **407,761,798,615,875 wei** (spent 9.22e13 incl. 1.1e13 deposits; plan 
 
 ### Budget after
 Load key **378,086,638,595,465 wei** (spent 2.97e13 for 64 settlements).
+
+## v3-F0 / F1 — gas, v2 vs v3 `payout`, Foundry isolated (local, 2026-11-30)
+- **Code:** F1 without consent deadline = commit `430f034` (its snapshot is in that commit). F1 with
+  the consent deadline (table below) = **uncommitted working tree on `v3-security`** on top of
+  `430f034` — replace with the commit hash once committed. forge 1.8.1, solc 0.8.36. No chain, no funds.
+- Method: `forge test --match-contract GasBaselineTest --isolate` (`contracts/test/GasBaseline.t.sol`),
+  one fixed lifecycle mirroring `experiments/costs.py` (gateway sends and funds; receiving account
+  pre-funded except `settle_first_newmerchant`). v2 = run on the results-v2 contract before F1 →
+  `contracts/snapshots/PaymentChannel.v2.json`; v3 = same test after F1 →
+  `contracts/snapshots/PaymentChannel.json`.
+- Method check (v2 run vs measured Base Sepolia, `experiments/costs.py` `MEASURED_BY_VERSION["v2"]`):
+  open_first 167,055 vs 167,067 (−12); open 149,955 vs 149,967 (−12); settle_first 111,453 vs
+  111,477 (−24); settle 77,277 vs 77,290 (−13); close_only 143,602 vs 143,590 (+12). Residuals are
+  signature calldata bytes, as in the v2 controls (≤ 61 gas).
+
+| call | v2 | v3 (F1 + consent deadline) | Δ | Δ% |
+|---|---|---|---|---|
+| open_first | 167,055 | 195,920 | +28,865 | +17.28% |
+| open (later) | 149,955 | 178,820 | +28,865 | +19.25% |
+| settle_first | 111,453 | 112,121 | +668 | +0.60% |
+| **settle (later)** | **77,277** | **77,945** | **+668** | **+0.86%** |
+| settle_first_newmerchant | 136,465 | 137,133 | +668 | +0.49% |
+| close_only | 143,602 | 127,551 | −16,051 | −11.18% |
+| close_after_settles | 109,414 | 93,363 | −16,051 | −14.67% |
+
+- The consent deadline (`uint64` in OpenTerms + an `open()` argument) costs **+481 gas on `open` only**
+  (F1 at `430f034`: open_first 195,439, open 178,339); settle and close are unchanged.
+- Why: `payout` shares a storage slot with `closed`. `open` pays for that slot going zero → non-zero
+  plus verifying the merchant's OpenTerms signature and the longer calldata. `settle` already
+  loads that slot for `!closed`, so it only pays the extra event word. `close` gets cheaper: v2's
+  `closed = true` was a zero → non-zero write to its own slot; in v3 the slot already holds
+  `payout`, so the write is non-zero → non-zero.
+- Spec E1 hypothesis "settle +~3%": measured +0.86% here (local). E1 still needs the on-chain check.
+- Local anvil integration (scratch script, throwaway chain): `m2_setup.py` deploy + open with a
+  Python-signed consent (with deadline) → open gasUsed 195,944; a first settle to an empty payout
+  account 137,145; funds reached `payout`, merchant signing address unchanged, `Settled.payout` correct.
+- E1 on-chain check: `experiments/e1_onchain.py` (7 txs, 10-wei deposits). Dry run on anvil only, so
+  far, within ±60 gas of the table (smaller amounts = more zero calldata bytes); its CSV was not kept.
+  **Base Sepolia run pending `PAYOUT_ADDRESS` in `.env`.**
+
+## Reproducibility check of the results-v1 / results-v2 tags (2026-11-30)
+- Tags: `results-v1` → `d334683` (2026-10-15), `results-v2` → `e0c98cc` (2026-10-16).
+- `git worktree add results-v2` + the local `contracts/lib` copy (forge-std 1.16.2, OpenZeppelin
+  5.7.0, installed 2026-08-30 with M0 `d91bdbc`): `forge build` ok, **`forge test` 55/55 passed**.
+- Deployed vs built runtime bytecode (read-only `eth_getCode`): Base Sepolia
+  `0xb746530c7e38aB163dE7238f70FE1e91c5E14bF9` and Ethereum Sepolia
+  `0xd0D2D1680c17F1F11d246A80fc1E034c3d067766` are byte-identical to the results-v2 build after masking
+  the 7 EIP-712 immutables, except the 32-byte CBOR metadata hash (same solc 0.8.36, same settings).
+  The metadata differs because forge writes one remapping with the absolute build path, which was
+  `D:/vu/magis` at deploy time and the worktree path in this check. The executable code is identical.
+- Every commit cited in this file for v1/v2 sessions is an ancestor of the matching tag. All
+  `experiments/results/*` and `experiments/analysis/*` CSV/JSON are byte-identical at HEAD to
+  the tags; the only changes since are three re-rendered PDFs
+  (`fig_decomposition`, `fig_device_terms`, `fig_latency`, same size) in `d9c2cdd`.
+- Gap: `contracts/lib/` is gitignored and not a submodule, so a clean clone of either tag does not
+  build without installing forge-std 1.16.2 and OpenZeppelin 5.7.0 by hand.
+
+## Session v3-E1 — v3 gas on real transactions (Base Sepolia, 2026-11-30)
+- Commit **0ad7f39** (branch `v3-security`, `contracts/src` clean). `python experiments/e1_onchain.py --yes`,
+  RPC publicnode (`base-sepolia-rpc.publicnode.com`). Data:
+  `experiments/results/e1_base-sepolia_20261130T173514Z-300acc.csv`.
+- **v3 PaymentChannel (Base Sepolia):**
+  [`0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8`](https://sepolia.basescan.org/address/0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8)
+- Roles: gateway `0xc2084f9f57a0A8470b17054cC96FC0903c84B324` sends and funds (as `experiments/costs.py`);
+  merchant `0xc154F645c9f7308C5D5533Da97c97e615BA99C04` signs only; payout
+  `0xcE683189FBb20A065DdbFcebd66fB92a683413B2` (fresh, 0 wei before); device = throwaway key for this run.
+  **Note (2026-11-30, after the run):** this payout wallet's private key was exposed. It was pasted into
+  `PAYOUT_ADDRESS` by mistake and printed by a traceback (`docs/ai_errors.md` #6). E1 measures gas only, so
+  the results stand, but this payout was not a cold wallet. It holds 4 testnet wei and is retired. The
+  key was never committed (all refs, reflogs and 1,015 unreachable blobs searched). From now on
+  `PAYOUT_ADDRESS` = `0x24744b1a9e9A195704a59AA74186829338df61d5`.
+  Deposits 10 wei per channel, payments 1-3 wei; payout received 4 wei (expected 4).
+
+| label | tx | gasUsed | Foundry (`snapshots/PaymentChannel.json`) | Δ | v2 real Base Sepolia | Δ vs v2 | l1Fee (wei) |
+|---|---|---|---|---|---|---|---|
+| deploy | [0x18c8…ce98](https://sepolia.basescan.org/tx/0x18c8587e86434949c44c441320dd90b4d5a0d9affe6d2bc244e26a9d172ace98) | 2,290,527 | – | – | 2,037,870 | +252,657 | 26,885,773,214 |
+| open_first | [0x49c3…76f4](https://sepolia.basescan.org/tx/0x49c3b5c7bfd4cd299f7faf1a1ea8bb8f4016c50b7b79604cfa518dc04e5d76f4) | 195,968 | 195,920 | +48 | 167,067 | +28,901 | 1,294,964,117 |
+| settle_first_newmerchant | [0x3ea8…9aa7](https://sepolia.basescan.org/tx/0x3ea8d55aa332a153643126782cfcac08b868477898726b4c0cdd38f3e8689aa7) | 137,097 | 137,133 | −36 | – | – | 1,927,952,328 |
+| **settle** | [0x582b…b1a4](https://sepolia.basescan.org/tx/0x582bd2a0dea6ab103208e6baad0e2a07346de32937dc59262956975d0881b1a4) | **77,909** | 77,945 | −36 | **77,290** | **+619 (+0.80%)** | 1,913,674,399 |
+| close_after_settles | [0x43ef…ace9](https://sepolia.basescan.org/tx/0x43efc43fe09a56b3c226c74d5f048bcec6e937be11cfdf85ea22b6e507abace9) | 93,327 | 93,363 | −36 | – | – | 1,956,508,187 |
+| open | [0x3c16…3b52](https://sepolia.basescan.org/tx/0x3c169559ab253c25bd0ce01a85fc9eea6d8a4bc252e26297ceb61b597d043b52) | 178,868 | 178,820 | +48 | 149,967 | +28,901 | 1,294,964,117 |
+| close_only | [0xad59…a27](https://sepolia.basescan.org/tx/0xad59b8087931dae257f8ae21a2de2ec69c78a9be8f8f8ceebb82a8e99d337a27) | 127,515 | 127,551 | −36 | 143,590 | −16,075 (−11.2%) | 1,927,952,328 |
+
+- v2 real values: `experiments/costs.py` `MEASURED_BY_VERSION["v2"]["base-sepolia"]` (M4/M5 transactions).
+  Foundry differs from real by −36…+48 gas (calldata zero bytes: Foundry uses 1-3 ether amounts, E1 uses
+  1-3 wei), the same order as the v2 controls (≤ 61). These seven values are now
+  `MEASURED_BY_VERSION["v3"]["base-sepolia"]`.
+- Spec E1 hypothesis "settle +~3%": **not confirmed**; real +0.80%. Open +28,901 (+17.3% / +19.3%),
+  close_only −16,075. The deploy is +252,657 larger (bigger bytecode: consent verification,
+  OpenTerms hashing).
+- Effective gas price 6,000,000 wei (0.006 gwei) on every tx. Total spent by the gateway
+  **18,644,467,788,694 wei** (execution + L1 data fee + 4 wei net payments; deposits refunded except
+  the 4 wei paid). Gateway balance 315,468,394,101,016 → 296,823,926,312,322 wei.
+- Not yet done for E1: Ethereum Sepolia controls and the EUR table (`experiments/costs.py` rerun on mainnet
+  state with v3) belong to the E1 report step.
+
+## Smoke test v3-S1 — Pi on the F2 + token-bucket code, Base Sepolia settle path (2026-12-01)
+Not a reported condition (n = 10 < 30, uncontrolled governor). It checks that the F2 policy does not
+reject an honest Pi under real network timing.
+- Code **748c171** on both machines. The Pi was moved from `548892d` (`develop`) to a detached
+  `748c171` with a git bundle; nothing was pushed.
+- No-cost part:
+  - Pi device + shared tests: **91/91 passed**.
+  - `AgentConfig.from_env()` against the Pi's real `.env` **refuses** it: `PRICE_WEI_PER_KWH=1.4e12`
+    disagrees with the default profile `ev_charging`. That is F2-E working as intended. With
+    `SERVICE_PROFILE=ev_charging_scaled` it loads (price 1.4e12).
+  - Through a gateway on the laptop (local anvil, policy on, submit off), the Pi sent 5 held vouchers
+    back to back. All were accepted (`held`, profile `ev_charging_scaled`), round trip 36–62 ms over
+    WiFi. A 30-minute-energy voucher got **HTTP 422 `implausible_rate`**.
+- Settle part, Base Sepolia, WiFi, publicnode RPC:
+  - v3 contract `0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8`; new channel
+    `0x69af732caC97151F7bE06C2DeF0E84F222D420D2` for the Pi (`0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8`),
+    opened in [0x2b8b…6087](https://sepolia.basescan.org/tx/0x2b8b9901dd3c5d9bdd7f2d3c6eda40dcb7b0d659c09adebc649a48e726636087)
+    (178,868 gas). Deposit 2e12 wei; payout `0x24744b1a9e9A195704a59AA74186829338df61d5`.
+  - Gateway: policy on, `GATEWAY_SERVICE_PROFILE=ev_charging_scaled`. Pi overlay `.env.base-sepolia`
+    (temporary, removed afterwards).
+  - `device/run_batch.py --n 10 --expect-iface wlan0 --gap 2-4 s` was run directly. `runner.py`
+    refused because the Pi's `eth0` had no carrier (cable unplugged) and it needs both links to
+    switch. Rows were written with the runner's columns.
+  - Data: `experiments/results/v3_smoke/v3smoke_base-sepolia_wifi_20261201T114419Z-e1f646.csv`.
+  - Conditions: WiFi powersave `disable`, **governor `ondemand`** (reset by the reboot; setting it
+    needs sudo beyond `nmcli`).
+- **Result: 10/10 settled, 0 policy rejections.** Latency `t4 − t0`: mean 897.0 ms, median 922.5,
+  min 700.2, max 1175.2 (n = 10). Gas: first settle (creates the payout account) 137,145; the other
+  nine 77,909–77,957.
+- **Cost:** 11 transactions (1 open + 10 settles).
+
+  | item | wei |
+  |---|---|
+  | open fee | 1,867,912,720,114 |
+  | settle fees | 19,743,038,347,100 |
+  | — of which L1 data fee | 14,711,210,347,100 (≈1.47e12 per settle) |
+  | **total fees** | **21,610,951,067,214** |
+  | deposit | 2,000,000,000,000 (756,233,800,000 paid to payout; rest still in the open channel) |
+
+  Gateway balance 296,823,926,312,322 → 273,212,975,245,108 wei.
+- Today Base's L1 data fee per settle was ≈1.47e12 wei, about 770× E1's ≈1.9e9 (2026-11-30). My
+  pre-run estimate (≈6e12 in fees) used E1's L1 fee and was ~3.6× too low. Gas units are unchanged;
+  this is why the thesis reports gas, and EUR only for one pinned date.
+- Channel ids repeat across deployments: the id is keccak(device, gateway, merchant, index) without the
+  contract address, so this channel's id equals the Pi's v2 channel on `0xb746…4bF9`. Signatures are
+  still bound to the contract (EIP-712 domain), so it is harmless, but a CSV must always be read
+  together with its `contract` column.
+- Settle tx hashes (blocks 66017980–66018163): all 10 are in the CSV `txHash` column; first
+  `0x1f6c67dc66605cec84b9c310bcb33bef1e7a342306cb27d8dcf3c28b7ea4db6f`, last
+  `0xe4b9e3e62644de8fe5451ad3a75b2440d810c89fe5d3c327d56b01bbf96e6597`.
+
+## Smoke test v3-S2 — F3 merchant service on the Pi, no-cost (2026-12-01)
+Not a reported condition. It checks the deployed F3 path on real hardware. **No transactions** were
+sent (gateway `GATEWAY_SUBMIT=0`); the only chain access was the gateway's free `paid` read on Base
+Sepolia.
+- Code: Pi on **8520965** (device + merchant service copy under `/opt/magis-merchant`); gateway on this
+  PC with 8520965 plus the uncommitted `paid`-priming fix below.
+- Deployment verified independently before the run:
+  - `magis-merchant` active as `User=merchant`; `/etc/magis-merchant` is 700 merchant:merchant, and
+    `merkys` cannot list or read it.
+  - The strict key grep under `~` on the Pi is empty; `~/.bash_history` has 0 lines with the key name
+    or any 64-hex string.
+  - `/health` is 403 from the Pi itself and 200 from the PC (both in the merchant journal).
+  - PC: `.env` and `.env.sepolia` hold no key; `.env.attack-sim` holds it and is gitignored.
+  - **`MERCHANT_URL` was missing from the PC `.env`** (the deploy doc showed it only as a comment). It
+    was added (`http://192.168.32.65:8100`) and the doc now gives the command.
+- Channel `0x69af732caC97151F7bE06C2DeF0E84F222D420D2` on `0xA389…6ad8` (from smoke test v3-S1;
+  paid 756,233,800,000 wei, on-chain nonce 10). Profile `ev_charging_scaled`. Pi → PC gateway → Pi
+  merchant over WiFi, vouchers on the hold path, 0.5 s apart.
+- **Attempt 1 found a false `meter_mismatch` on an honest voucher (#12):** device 39,984 mWh vs merchant
+  34,818 mWh, allowed ±4,047. Cause: the gateway's first-sight `paid` RPC (F2) ran before the merchant
+  was asked, so only the session's first request reached the merchant late (device round trip 389 ms
+  vs ~45 ms later). The merchant's session window, anchored at that first request, was ~0.35 s short;
+  0.35 s × 14.66 Wh/s ≈ the 5.2 Wh gap. Fix: `GET /channel`, which every device calls before its first
+  voucher to resume, primes the policy's `paid` (fresh for 60 s), so the first voucher needs no RPC
+  (`docs/ai_errors.md` #16).
+- **Attempt 2 (with the fix): 8/8 honest held vouchers countersigned.** gateway → merchant 23.3–30.7 ms;
+  device round trip 42.5–52.0 ms (first: 52.0). A +30% over-report was stopped earlier by the gateway's
+  F2 rate policy (`implausible_rate`), which is correct but not the merchant check under test.
+- **Attempt 3: 8/8 honest held vouchers countersigned** (gateway → merchant 22.7–42.4 ms; device round
+  trip 43.4–61.4 ms). A **+8% over-report** (97,620 vs the device meter's 90,389 mWh), inside the
+  physical rate limit, got **HTTP 422 `meter_mismatch` from the merchant's own meter**. The last
+  honest held voucher (#27) was then still accepted as a resubmission, confirming the two-phase commit
+  (`docs/ai_errors.md` #12).
+- The merchant's nonces from attempt 1 persist in the running service (it was not restarted), so later
+  attempts started the device above them (`NONCE_FLOOR`).
+
+## Independent on-chain check of smoke test v3-S1 (`scripts/verify_onchain.py`, 2026-12-01)
+- Read-only. Code: F5 working tree on top of `b8130df`. Independent RPC: Alchemy
+  (`BASE_SEPOLIA_DEDICATED_RPC_URL`, host `base-sepolia.g.alchemy.com`); the CSV rows were settled
+  through publicnode.
+- `experiments/results/v3_smoke/v3smoke_base-sepolia_wifi_20261201T114419Z-e1f646.csv`:
+  **10/10 settled rows confirmed**. For each: the tx mined with status 1 to `0xA389…6ad8`, its
+  `Settled` event carries the CSV's channel, nonce and cumulativeAmount, and the channel's `paid`
+  ≥ the claim.
+- Negative control: the last row's tx with a claimed amount 1 wei higher (756,233,800,001) →
+  MISMATCH on both the `Settled` event and `paid` (756,233,800,000).
+
+## Smoke test v3-S3 — TLS + signed receipts on the Pi, hold path, no-cost (2026-12-01)
+Not a reported condition. No transactions: the smoke gateway ran with `GATEWAY_SUBMIT=0`.
+- Code: Pi and PC on **f182841** (F5). The PC also had the uncommitted `load_env` fix below; it
+  affects only how the smoke script reads overrides.
+- **Deployment verified independently first (F4):**
+  - Merchant (Pi, :8100): TLS 1.3 with **mTLS**. The gateway's client cert is accepted (LAN handshake
+    10.2 ms). Refused: no client cert, plain HTTP, a TLS 1.2-only client, a client trusting another
+    anchor. Journal: `Uvicorn running on https://0.0.0.0:8100` since 15:33.
+  - Gateway (PC, :8000): TLS 1.3. Plain HTTP and TLS 1.2 refused. `merchantLink` = mTLS / TLS 1.3.
+  - Pi: `~/magis/certs` is 700 and holds only `ca.pem`; `GATEWAY_URL` is https, `DEVICE_TLS_CA` and
+    `GATEWAY_ADDRESS` are set; the strict key grep is empty.
+  - Gaps found are listed below the results.
+- Setup: a separate smoke gateway on **:8001** (TLS 1.3, policy on, submit off, v3 contract
+  `0xA389…6ad8`, mTLS to the Pi merchant). The running :8000 gateway is on the v2 contract (see gaps).
+  Pi → :8001 over WiFi; channel `0x69af…20D2` (paid 756,233,800,000, nonce 10); profile
+  `ev_charging_scaled`; held vouchers 0.5 s apart.
+- **LAN TLS handshakes** (`measure_handshake`, probe connections):
+
+  | link | TCP connect | TLS 1.3 handshake |
+  |---|---|---|
+  | Pi → gateway | 8.4 ms | **8.1 ms** (9.0 ms on an earlier probe) |
+  | gateway → merchant (mTLS) | 25.5 ms | **10.1 ms** (10.2 / 14.2 ms on earlier probes) |
+
+- **Results: 10/10 honest held vouchers, every receipt `verified`** (txHash 0 = held), all over **one**
+  kept-alive TLS connection:
+  - device round trip: mean 50.0 ms (45.8–54.0);
+  - gateway → merchant (mTLS): mean 24.0 ms (22.4–26.0);
+  - gateway receipt signing: 4.8–6.8 ms;
+  - **`t_receipt_verify_ms` on the Pi: mean 19.707 ms (19.433–20.048).**
+- **A +10 Wh over-report** (117,930 vs the device meter's 107,930 mWh), on the hold path, got
+  **HTTP 422 `meter_mismatch`** (merchant journal: 10 × 200, 1 × 422).
+- **Finding: receipt verification costs ≈ 19.5 ms on the Pi** (20 recoveries timed in isolation:
+  19.50 ms each). Neither machine has `coincurve`, so `eth_account` uses its pure-Python secp256k1
+  backend; the same backend signs every device voucher (`signing_ms` in all v1/v2 data). This is
+  40% of the hold round trip, so E2 reports latency with and without it.
+- **Finding: the device's `load_env()` returned the file's values, ignoring environment overrides**
+  of `GATEWAY_URL` / `DEVICE_TLS_*` / `GATEWAY_ADDRESS` despite its docstring. The first attempt
+  therefore went to :8000. That gateway answered `GET /channel` with **503 "could not read channel"**:
+  a v3 gateway cannot decode the v2 contract's `channels()`. Fixed (uncommitted; regression test in
+  `device/test_agent.py`); the smoke script read `os.environ` directly.
+- Deployment gaps found (to fix before a reported run):
+  1. **Contract mismatch:** PC `.env` `PAYMENT_CHANNEL_ADDRESS` and Pi `.env` `VERIFYING_CONTRACT` are
+     the **v2** contract `0xb746…4bF9`; the merchant signs for v3 `0xA389…6ad8`.
+  2. **PC private keys are readable by all local users** (NTFS ACL inherited from `D:\`:
+     `BUILTIN\Users = ReadAndExecute`). `make_certs.sh`'s `chmod 600` has no effect on Windows.
+  3. `certs/merchant.key` (the Pi merchant's TLS key) and the unused `certs/device-client.key` are
+     still on the PC.
+  4. The merchant's allowlist startup check (f182841) cannot be observed from outside without a
+     restart with a bad entry; enforcement was last seen in the journal at 14:36 (403 for
+     127.0.0.1). With mTLS, a client without a cert never reaches the allowlist.
+
+## Experiment day (2026-12-01) — tooling, dry run, PREP block
+- Code: tooling `031a7f9`, fixes `f6a9251` / `31dd12e` / `e639384` (both machines). V0 runs from
+  `results-v2` (`e0c98cc`) worktrees: PC `../magis-v2`, Pi `~/magis-v2`.
+- **Dry run on anvil with the real Pi** (E2 interleaved V0–V3 + V3cc, E3 v3/v2, E4 local + live, E5):
+  - Everything ran end to end; dry CSVs were deliberately not kept.
+  - It found and fixed: env-only overlay keys dropped by `load_env` (#22), `nmcli` reporting power
+    saving as a word, the new-session/first-tick interaction in the live sweep, and the sweep's nonce
+    after re-runs.
+  - Switch check from the dry E2 CSV: V1 `tls=off`, merchant link off, `receipt=off`; V2 TLS/mTLS,
+    `receipt=off`; V3 TLS/mTLS, `receipt=verified` (≈ 19.6 ms); V0 v2 code (settle gas 77,289).
+- **V0 legacy merchant key:** `0xe6031146256a4B2dDF421efDAde9572198e44E84`. Generated on the Pi
+  (`~/magis-v2/.env`, mode 600), used only by V0's device on the v2 contract, deleted after the day.
+  It does not affect results: ECDSA signing and verification cost and the contract's gas do not
+  depend on which key signs (same curve, same code path, same calldata size).
+- **Live channels** (Base Sepolia; addresses in `experiments/results/e2_channels.json`):
+
+  | name | contract | channel | deposit (wei) | open tx | gas |
+  |---|---|---|---|---|---|
+  | V1 | v3 `0xA389…6ad8` | `0x431C99840D60b6FfA9dc42Bee858A71Cc8716b7F` | 1e13 | `0x3038949…2743` | 178,856 |
+  | V2 | v3 | `0x4707E1d658D2C1941650CCF446E3F7270A52b817` | 1e13 | `0x94cff49…c41c9` | 178,868 |
+  | V3 (+V3cc) | v3 | `0xb94E29dB5E0e1Ca0F6BcbBE7bCf83Ca7649c3AEf` | 3e13 | `0xd0d9e4f…a1` | 178,868 |
+  | E3 v3 | v3 | `0x1c3236aA47A7155cAbA7955d7c7d1136C9d41138` | 2e13 | `0x780c4a1…f15` | 178,868 |
+  | V0 | v2 `0xb746…4bF9` | `0x3a3534e35C31d1770d0630104b7cB7c6c9230069` | 2e13 | `0x9b0eff7…3fc` | 149,967 |
+  | E3 v2 | v2 | `0xb40FDA22BCE4702bCe340b7F6Ac9F8F4752e1103` | 2e13 | `0x8223fce…7a` | 149,967 |
+
+- **E4 local sweep** (`experiments/results/e4_local_20261201T141819Z.csv`, 80 trials: in-process
+  gateway + merchant + device, simulated clock, 2 s ticks, 50 ms latency, a fresh channel per trial,
+  profile `ev_charging_scaled`). Rejecting layer, 5/5 reps identical in every cell:
+
+  | size | early (3rd voucher, ≈ 83 Wh) | late (50th voucher, ≈ 1.4 kWh) |
+  |---|---|---|
+  | +0.5 % | none | none |
+  | +1 % | none | none |
+  | +2 % | none | merchant |
+  | +5 % | none | merchant |
+  | +8 % | merchant | gateway |
+  | +15 % | merchant | gateway |
+  | +30 % | gateway | gateway |
+  | +100 % | gateway | gateway |
+
+  Early, the merchant's absolute allowance (≈ 3.66 Wh) dominates, so up to +5 % is accepted. Late, the
+  1.1 % tolerance applies, and from +8 % the gateway's token bucket, which an honest device at full
+  power keeps nearly empty, refuses first. Live (dry run), a long-lived channel's bucket is full, so the
+  merchant, not the gateway, caught +100 % early: a real difference between a fresh and an aged channel.
+- **E5** (`experiments/analysis/throughput_gateway_v3.csv`, `throughput_v3.json`; N = 1000, one core,
+  gateway laptop; v2 outputs untouched). Mean ms per voucher: verify device 6.007, policy 0.117,
+  verify merchant 5.979, co-sign 4.851, encode 0.866, receipt 4.840 → **base (v2 path) 17.704 ms
+  (56 vouchers/s), gateway v3 22.661 ms (44 vouchers/s)**. The merchant's countersign CPU (4.970 ms)
+  runs on the Pi in deployment and is not in the gateway figure. Pure-Python ECDSA throughout.
+- **E3 deferred:** the Pi governor was `ondemand` (reset by the reboot) and E3 measures per-voucher
+  latency. It runs first once the governor is `performance`.
+- Preconditions seen: Pi chrony → time.cloudflare.com, 0.04 ms; **PC w32tm → time.windows.com** (last
+  sync 15:10 local), a different source than the Pi; all gateways on publicnode; Pi WiFi power saving
+  `disable`; eth0 no carrier, route to the gateway via wlan0.
+
+## Experiment day (2026-12-01) — MAIN block: E3, E2, V3 + coincurve, E4 live
+- **Code:** `62eee13` on the PC and the Pi (clean); V0 = `results-v2` `e0c98cc` (worktrees `../magis-v2`, `~/magis-v2`).
+  Run from 14:33 to 15:13 UTC, one block, nothing in parallel. Base Sepolia, every gateway on
+  publicnode. Gateways via `experiments/e2_stack.py`: V0 :8010 (v2, HTTP), V1 :8011 (HTTP, plain
+  merchant :8101, receipts off), V2 :8012 (TLS/mTLS, receipts off), V3 :8013 (TLS/mTLS, receipts on).
+  The author's :8000 gateway was stopped first.
+- **Conditions:** Pi governor `performance` on all cores; WiFi only (eth0 unplugged, `unavailable`); WiFi
+  power saving `disable` except during E2 default (`enable`, switched back afterwards and checked).
+- **Clocks** (`experiments/results/clock_probe_day.jsonl`, `scripts/clock_probe.py`: NTP-style over one
+  SSH session, positive = the Pi is ahead):
+
+  | | start (14:34 UTC) | end (15:12 UTC) |
+  |---|---|---|
+  | Pi − PC, min-RTT sample | +164.6 ms (RTT 5.3 ms) | +95.8 ms (RTT 0.46 ms) |
+  | Pi − PC, median of 50 | +168.3 ms | +100.2 ms |
+  | PC `w32tm /stripchart` vs time.cloudflare.com | +0.160 … +0.165 s | +0.089 … +0.092 s |
+  | Pi `chronyc tracking` (time.cloudflare.com) | 0.53 ms fast | 0.00002 ms fast |
+
+  The PC was still slewing towards cloudflare (≈ −1.8 ms/min). The Pi stayed on NTP. Per-row
+  `clock_offset_ms` (gateway − Pi, from each voucher's own t2/t6 exchange) tracks the slew: E2
+  controlled −146.6 → −123.4 (median −132.9), E2 default median −112.9, V3cc median −105.2. **The
+  decomposition below converts gateway marks to the Pi clock with each row's own offset.**
+  `latency_ms` itself is measured on the Pi and is not affected.
+- **Gateway (funder) balance:** 12,854,443,844,882,706 wei at the start, 12,695,899,574,592,732 at the
+  end (net −1.585e14 wei, including the E3 refunds to the funder).
+
+### E3 channel mode, 200 ticks realtime (2 s), one close each
+| | v3 (hold path: TLS, merchant, receipts) | v2 baseline (vouchers stay on the device) |
+|---|---|---|
+| files | `e3_v3_20261201T143539Z.csv` (per voucher), `.log` | `e3_v2_20261201T144256Z.log` |
+| channel | E3v3 `0x1c32…1138` | E3v2 `0xb40F…1103` |
+| per voucher | signing 13.66 ms; hold round trip mean 49.31 ms (median 48.50, max 94.04); merchant 24.04 ms; gateway receipt signing 5.09 ms; device receipt verify 19.77 ms; 200/200 `tls`/`mtls`/`verified`, 0 rejects | signing 13.6 ms per tick, no network |
+| close() tx | `0x6965fd3fb9bfdb663807d76b93ddac9347ae7b7fb0bc959e9bce5e7d7d666cba` | `0x14a8dc6c56de4d0f0c838f2bb84f0fe94697776cb13bc67b082960308aa5ce56` |
+| close() gas / l1Fee / total fee (wei) | 127,563 / 637,235,148,889 / 1,402,613,148,889 | 168,626 / 431,837,857,903 / 1,443,593,857,903 |
+| vs 200 × settle (75,029 gas) | 637.8 gas/tick, 117.6× | 843.1 gas/tick, 89.0× |
+| cumulative paid | 8,118,268,200,000 wei | 7,798,281,400,000 wei |
+
+(Per-voucher stats from the CSV, kind `held`; the rest from the logs.)
+
+### E2 latency ablation, interleaved (`experiments/e2_run.py`)
+Files: controlled `e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv` (seed 101, batch 5, 6 rounds);
+default WiFi `e2_default_V0-V3_20261201T145926Z-474d3f.csv` (seed 102, batch 3, 10 rounds); coincurve
+`e2_controlled_V3cc_20261201T150422Z-2d6d05.csv` (seed 103, batch 5). **210/210 `ok`, 0 rejects**;
+all 210 settlements confirmed on an independent node (`scripts/verify_onchain.py`, base-sepolia.g.alchemy.com).
+Switch check: V1 `tls=off`/`receipt=off`, V2 `tls`/`off`, V3 and V3cc `tls`/`verified`, V0 no columns (v2 code).
+
+latency_ms = t0 (Pi) → t4 receipt as seen on the Pi; mean ± 95 % CI (t), n = 30 each.
+Decomposition (ms, means; gateway marks shifted by each row's `clock_offset_ms`): sign = t1−t0;
+uplink = t2−t1; gw = t3−t2 (gateway before broadcast: verify, policy, merchant, build, send); chain = t4−t3;
+rest = the remainder (return to the Pi).
+
+| WiFi | variant | latency_ms | median | + t_receipt_verify_ms | verify | sign | uplink | gw | chain | rest | gas (median) | l1Fee (median) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| controlled | V0 | 932.3 ± 38.9 | 951.7 | — | — | 13.71 | 20.0 | 685.8 | 206.0 | 6.8 | 77,265 | 3.87e11 |
+| controlled | V1 | 919.0 ± 33.1 | 946.7 | — | — | 14.15 | 6.3 | 709.9 | 182.7 | 5.9 | 77,951 | 3.84e11 |
+| controlled | V2 | 925.9 ± 35.6 | 943.1 | — | — | 14.17 | 6.3 | 707.3 | 192.2 | 5.9 | 77,957 | 3.82e11 |
+| controlled | V3 | 921.8 ± 34.6 | 953.1 | 941.4 ± 34.6 | 19.60 | 14.04 | 7.5 | 701.7 | 191.4 | 7.1 | 77,945 | 4.11e11 |
+| default | V0 | 915.4 ± 47.6 | 935.4 | — | — | 13.97 | 19.6 | 686.7 | 188.8 | 6.3 | 77,277 | 3.83e11 |
+| default | V3 | 931.8 ± 32.9 | 947.3 | 951.5 ± 32.9 | 19.67 | 14.25 | 6.1 | 693.3 | 212.4 | 5.8 | 77,957 | 3.82e11 |
+| controlled | V3cc | 917.4 ± 47.1 | 917.3 | 919.3 ± 47.1 | 1.95 | 2.93 | 5.8 | 697.3 | 205.9 | 5.4 | 77,957 | 3.65e11 |
+
+- **Note (2026-12-01, report step, `docs/ai_errors.md` #26):** the `sign` column above is `t1_wall − t0_wall`;
+  the `signing_ms` column (monotonic, the defined measure) is ≈ 0.30 ms lower for V1–V3/V3cc (V3 13.75, V3cc 2.63).
+  The report uses `signing_ms` (`experiments/analysis/v3_e2_components.csv`). "±" in this table = 95 % CI half-width (t), not SD.
+- V0's larger uplink (≈ 20 ms) contains the legacy device-side merchant countersign (`cpu_countersign_ms`
+  mean 13.14) between t1 and the send. In v3 the merchant runs on the Pi as a separate service:
+  `merchant_ms` mean 26.55 / 28.19 / 25.35 (V1/V2/V3, controlled) inside `gw`.
+- The variants' differences (≤ 20 ms) are well inside the CIs; the chain and the gateway's pre-broadcast
+  work (≈ 0.7 s) dominate. V3cc (separate venv, never pooled with V3): signing 2.93 ms vs 14.04,
+  receipt verify 1.95 ms vs 19.60.
+- **First-voucher false `meter_mismatch`:** 0/6 per variant controlled, 0/10 per variant default WiFi,
+  0/6 V3cc; 0 on later vouchers.
+
+### E4 live sweep (`experiments/results/e4_live_20261201T151211Z.csv`, run on the Pi, V3 channel, hold path, no tx)
+Sizes 2/8/30 %, positions early (3rd voucher) / late (50th), 3 reps, 15:06–15:12 UTC, run last (order rule).
+
+| size | early | late |
+|---|---|---|
+| +2 % | none ×3 | none ×3 |
+| +8 % | none ×3 | none ×1, merchant ×2 |
+| +30 % | merchant ×3 | merchant ×3 |
+
+**Not comparable cell by cell with the local sweep (`docs/ai_errors.md` #23).** All 18 trials ran on one
+aged channel (≈ 6.8 kWh from E2/V3cc), and the merchant compares channel totals with 1.1 % tolerance
+(≈ 78–97 k mWh there). Accepted over-claims accumulate in the device's total. Results therefore depend
+on run order: e.g. +30 % early was refused at device−merchant +85,208 vs allowed 83,247 mWh, mostly
+from earlier trials' accepted over-claims. The gateway refused nothing (the aged channel's token
+bucket was full, as in the dry run). What the run shows is that, on an aged channel, the merchant's
+cumulative check bounds the total accepted over-claim at its channel-level allowance.
+
+## Report step (2026-12-01, after the MAIN block) — E2 statistics, default-WiFi check, E4 live with fresh channels
+- **Code:** PC `5d28aa4` + uncommitted `experiments/analyze_v3.py`, `experiments/e4_live_fresh.py` (gateway code
+  identical to `62eee13`: `git diff 62eee13 5d28aa4` touches only docs, data, `scripts/clock_probe.py`,
+  `scripts/verify_onchain.py`). Pi `62eee13`, clean device code, unmodified `experiments/e4_sweep.py`.
+- **Statistics** (`python experiments/analyze_v3.py` → `experiments/analysis/v3_e2_latency.csv`,
+  `v3_e2_components.csv`, `v3_e2_welch.csv`, `v3_e2_network.csv`, `v3_e2_first_voucher.csv`,
+  `v3_e3_components.csv`, `v3_e4_live_fresh.csv`, `v3_economics.csv`). Raw inputs: the MAIN-block CSVs only.
+  - "±" in every earlier summary = half-width of the t-based 95 % CI of the mean (checked: V0 controlled
+    932.3 ± 38.9 ↔ SD 104.2, n = 30).
+  - Welch, controlled: V0→V1 −13.3 ms (95 % CI −63.3…+36.8, p = 0.60); V1→V2 +6.9 (−40.7…+54.5, p = 0.77);
+    V2→V3 −4.1 (−52.7…+44.5, p = 0.87); V0→V3 −10.5 (−61.5…+40.5, p = 0.68). No variant difference detected.
+  - Default WiFi (power saving `enable`): **no network spike > 100 ms in any of the 60 rows**; max `network_ms`
+    24.9 (V0) / 26.7 (V3). The first-voucher false-reject test (V3 0/10, exact one-sided 95 % upper bound 25.9 %)
+    was therefore not exposed to wake-up spikes.
+  - Pi `t_receipt_verify_ms` V3 19.60 ± 0.14 vs V3cc 1.95 ± 0.04; device signing 13.75 ± 0.21 vs 2.63 ± 0.21.
+- **E4 live, fresh channel per trial** (`experiments/e4_live_fresh.py`; supersedes, for cell-by-cell use, the
+  order-dependent first live sweep `e4_live_20261201T151211Z.csv`, #23, which is kept and labelled as such).
+  - 18 new v3 channels on `0xA389…6ad8` (one per size × position × rep; addresses and open txs in
+    `experiments/results/e4_fresh_channels.json`), deposit 5e12 wei each, opened 15:30 UTC.
+    Open gas 178,844–178,868. Fees 27,409,288,693,492 wei (of which L1 data 8,092,120,693,492); deposits
+    9e13 wei stay locked in the 18 channels (no `close()` sent; each still `paid = 0`, `nonce = 0`, checked
+    on chain after the run). Funder 12,695,899,574,592,732 → 12,578,490,285,899,240 wei (−1.174e14 =
+    0.000117 ETH, budget 0.002 ETH).
+  - Run 15:31–15:37 UTC, seed 104 (trial order shuffled), one trial at a time, V3 gateway alone on :8013
+    (TLS, mTLS merchant, receipts on), hold path, Pi governor `performance` and WiFi power saving `disable`
+    checked before every trial, eth0 unavailable. Clock (`scripts/clock_probe.py`): Pi − PC +76.4 ms at
+    15:30, +65.3 ms at 15:38 (PC still slewing to time.cloudflare.com; Pi chrony 0.00003 ms). The outcome
+    depends only on single-clock durations.
+  - Data: `experiments/results/e4_livefresh_20261201T153047Z.csv` (reason text repaired for encoding, #29).
+
+    | size | early (3rd voucher, ≈ 43 Wh) | late (50th voucher, ≈ 0.41 kWh) |
+    |---|---|---|
+    | +2 % | none ×3 | none ×2, merchant ×1 |
+    | +8 % | none ×3 | gateway ×2, merchant ×1 |
+    | +30 % | merchant ×3 | gateway ×3 |
+
+  - Live vouchers are 0.5 s apart, so "early"/"late" are ≈ 43 Wh / ≈ 0.41 kWh, not the local sweep's
+    ≈ 83 Wh / ≈ 1.4 kWh (2 s simulated ticks). +8 % early = ≈ 3.4 Wh < the merchant's ≈ 4.1 Wh allowance
+    there, hence accepted (local: refused at 83 Wh). +2 % late sits on the boundary: refused at +8,543 vs
+    ±8,194 mWh. +8 % late: the gateway bucket (≈ 38.5 k mWh left vs 40.5 k billed) and the merchant both refuse;
+    which one answers first depends on the bucket's few-percent margin.
+- Test suites at the same HEAD: `forge test` 75/75, pytest (gateway, merchant, device, shared, experiments) 278 passed.
+
+
+## Follow-up (2026-12-01, evening) — key deletion, F7, step-1 preparation
+- **V0 legacy merchant key deleted** (author's approval): the `MERCHANT_PRIVATE_KEY` line removed from the Pi's
+  `~/magis-v2/.env` (`sed -i`; no value printed). Verified: strict grep
+  `grep -rlE '^MERCHANT_PRIVATE_KEY=.+' ~/magis-v2 ~/magis --include='.env*'` prints nothing; no 64-hex string
+  in any `.env*` under either tree; `~/.bash_history` 0 lines naming the variable. `sed -i` does not
+  securely erase old SD-card blocks; the key was testnet-only and used only on the v2 contract.
+- **F7:** `scripts/setup_contracts_lib.sh` (forge-std v1.16.2 `bf647bd…`, OpenZeppelin v5.7.0 `cab1993…`,
+  tag + commit pinned) and `scripts/verify_build.py`. Fresh clone of HEAD + script: build ok, `forge test`
+  75/75, runtime bytecode IDENTICAL (immutables + metadata masked, 10,335 bytes) to the local build and to
+  the deployed `0xA389…6ad8` (read-only publicnode). Local `contracts/lib` ≠ the tags (`docs/ai_errors.md` #30).
+  README updated; replication guide `docs/replication.md`.
+- **Step 1 (truly default E2, V3 only) prepared, NOT run:** fresh channel `0x6AEfff48007D85e08dD0cD307003346b332b4E97`,
+  deposit 1e13 wei, open tx `0x2dce3bab…0e4d`, fee 3,960,214,066,086 wei (`experiments/results/e2_truedefault_channels.json`);
+  Pi overlay `~/magis/.env.e2.V3` now points at it (restore with `python experiments/e2_stack.py pi-config`).
+  Blocked: the governor needs password sudo on the Pi. V3 gateway stopped.
+- **Step 1 run — E2 in the TRULY default Pi configuration (V3 only):** 2026-12-01 20:57–21:00 UTC,
+  `python experiments/e2_run.py --wifi default --variants V3 --n 30 --batch 3 --seed 105 --allow-governor`
+  with `E2_CONFIG` pointing at `e2_truedefault_channels.json` (channel `0x6AEf…4E97`). Code: PC `5d28aa4` +
+  uncommitted analysis/doc files (column `commit` = `5d28aa4-dirty`; gateway code unchanged), Pi `62eee13`.
+  Pi governor `ondemand` on 4/4 cores, recorded per row in all 30 rows. **Correction:** it was `ondemand` because the Pi
+  had **rebooted at 20:50:57 UTC** (`uptime -s`; cause unknown, not initiated from this session), 6 min before the run;
+  `ondemand` is the boot default. The author's command to set it did not apply (the terminal wrapped it onto two
+  lines). So the condition is a fresh boot's defaults; the merchant service restarted with the boot
+  (`active` afterwards). WiFi power saving `enable` (nmcli 3), recorded per row in all 30 rows. Only the V3 gateway (:8013) running. Clock probe 20:57: Pi − PC +580.4 ms (min-RTT;
+  the PC clock drifted again; latency and components are single-clock).
+  - Data: `experiments/results/e2_truedefault_V3_20261201T205743Z-658765.csv` (renamed from e2_run's
+    `e2_default_V3_…` so it is not mistaken for the day's default run; `wifi_setting` column says `default`).
+  - **30/30 ok, 0 rejects.** latency_ms 950.0 ± 43.6 (median 942.4); signing 18.77 ± 3.58 (max 39.0);
+    `t_receipt_verify_ms` 32.20 ± 6.33 (max 58.5); network_ms median 14.3, p90 17.5, max 21.3, **0 spikes > 100 ms**
+    (first vouchers max 11.9); false `meter_mismatch` 0/10 first, 0/20 later. Stats: `experiments/analysis/v3_e2_*.csv`
+    rows `truedefault`.
+  - **Cost:** settle gas median 77,933; L1 data fee 2.04e13–2.50e13 wei per settle (≈ 15× the morning). Settle fees
+    697,905,107,481,687 wei (L1 683,672,327,481,687) + open 3,960,214,066,086 + deposit 1e13 (paid 2,132,478,600,000 of it).
+    Funder 12,578,490,285,899,240 → 11,866,624,964,351,467 wei (−7.12e14 ≈ 0.000712 ETH of the 0.001 budget;
+    `docs/ai_errors.md` #31).
+  - Restored afterwards: WiFi power saving `disable` (checked), `~/magis/.env.e2.*` back to `e2_channels.json`
+    (`e2_stack.py pi-config`), gateway stopped. Governor back to `performance` by the author
+    (first attempt wrapped; then via the helper `~/setgov.sh` on the Pi, not in the repo:
+    `ssh -t magis-pi sudo sh setgov.sh performance`), 4/4 cores confirmed.
+
+## Pi reboot before the truly-default session; direct WiFi ping test repeated (2026-12-01, evening, no ETH)
+- **Reboot:** the Pi booted at **20:50:57 UTC** (`uptime -s`), 6 min before the truly-default E2 session. Cause
+  unknown: the journal was not persistent, so the previous boot's log is gone. `vcgencmd get_throttled` = `0x0`
+  since boot (no under-voltage or thermal throttling flagged). The day's E2 signing distribution shows no sign of
+  throttling either: V3 controlled `signing_ms` 13.75 ± 0.21 (SD 0.57, max 15.0; `experiments/analysis/v3_e2_components.csv`).
+  **Persistent journal is now enabled on the Pi** (`/var/log/journal`), so a future reboot's cause can be read.
+- **Ping test, results-v1 method** (`docs/measurements.md`, "M5 controlled config", 2026-10-14): PC → Pi `wlan0`
+  (192.168.32.65), one Windows ping every 3 s, 10 per setting, power saving on, then off. Script
+  `experiments/ping_wifi.py` (checks the Pi's nmcli setting first); data
+  `experiments/results/ping_wifi_20261201T211117Z.csv`. 21:11–21:13 UTC; governor `performance`; after each
+  nmcli reconnect the link was given ≈ 10 s before pinging. Restored afterwards: power saving `disable`
+  (checked), governor `performance`.
+
+  | power saving | 10 pings, ms | > 100 ms |
+  |---|---|---|
+  | on (`enable`) | 177, 6, 109, 58, 5, 106, 6, 110, 5, 113 | 5/10 |
+  | off (`disable`) | 7, 7, 7, 6, 6, 6, 6, 8, 7, 7 | 0/10 |
+  | *v1, 2026-10-14, on* | *16, 7, 5, 6, 5, 447, 507, 505, 7, 479* | *4/10* |
+  | *v1, off* | *5, 6, 6, 5, 7, 7, 5, 6, 6, 5* | *0/10* |
+
+  The dozing radio reproduces (same share of slow replies), but the delays are ≈ 106–177 ms instead of
+  447–507 ms. No Pi kernel/firmware/NetworkManager/wpasupplicant update since 2026-09-20 (apt history), i.e.
+  none between v1 and today; the 5 GHz connection profile is the same. Not established: what changed (router
+  beacon/DTIM settings or firmware, RF environment).
+
+## First-request delay injection — where the merchant's 0.25 s allowance breaks (2026-12-01, 21:31–21:42 UTC)
+- **Code:** Pi `62eee13` + untracked `experiments/e2_delay.py` (sha256 prefix `82f3a257d445b97f`, same file as in
+  the repo); PC `5d28aa4` + uncommitted `experiments/e2_delay_run.py`. V3 gateway alone on :8013 (TLS, mTLS
+  merchant, receipts on), hold path only. Pi governor `performance`, WiFi power saving `disable` (checked before
+  every trial), eth0 unavailable. Clock probe 21:31: Pi − PC +371.3 ms (min-RTT; durations single-clock).
+- **Sudo:** the author added `/usr/sbin/tc` to the Pi's NOPASSWD list (`/etc/sudoers.d/090_magis-net`); verified
+  with a real netem add/remove after `sudo -k` (my first check was not valid, `docs/ai_errors.md` #33).
+- **Method:** per trial one session: `GET /channel` (primes the TLS connection and the gateway's `paid`), new
+  meter session, `tc qdisc replace dev wlan0 root netem delay <d>ms` → first held voucher → `tc qdisc del`
+  (back to `fq_codel`), then 2 more held vouchers 2 s apart. Netem delays every Pi egress packet while it is on,
+  so the first request reaches the gateway (and so the merchant) ≈ d late. **Independence:** the merchant's
+  state is in memory (`docs/decisions.md`) and was reset by the 20:50:57 UTC reboot, so each fresh trial used a
+  channel the merchant had not seen since (22 existing: 18 E4, E2 V1/V2/V3, smoke `0x69af…`; 37 opened here),
+  once. Order shuffled (seeds 106, 107). After every run `tc qdisc show dev wlan0` = `fq_codel` only (checked).
+- **Channels opened:** 37 on `0xA389…6ad8`, deposit 3e11 wei each (`experiments/results/e2_delay_channels.json`:
+  addresses, txs, fees, the oracle projection before each open). Cap 3e14 wei (fees + deposits), oracle
+  (`getL1FeeUpperBound`) read before each open. Fees 271,494,592,972,879 wei (L1 per open 4.93e12–6.90e12) +
+  deposits 1.11e13 = **282,594,592,972,879 wei (0.000283 ETH)**. Funder 11,866,624,964,351,467 →
+  11,584,030,371,378,588 wei (matches). No settle sent.
+- **Fresh trials** (`experiments/results/e2_delay_fresh_20261201T213145Z.csv`, `…T214007Z.csv`; summary
+  `experiments/analysis/v3_e2_delay.csv`, exact two-sided 95 % CI):
+
+  | delay | refused (`meter_mismatch`) | 95 % CI | first-voucher round trip, median |
+  |---|---|---|---|
+  | 0 ms | 0/10 | 0–31 % | 91 ms |
+  | 100 ms | 0/10 | 0–31 % | 352 ms |
+  | 200 ms | 0/10 | 0–31 % | 651 ms |
+  | 225 ms | 0/3 | 0–71 % | 721 ms |
+  | 250 ms | 0/3 | 0–71 % | 764 ms |
+  | 275 ms | 1/3 | 1–91 % | 808 ms |
+  | 300 ms | 8/10 | 44–97 % | 866 ms |
+  | 500 ms | 10/10 | 69–100 % | 1,265 ms |
+
+  Every refusal came at the **second** voucher; the first always matched (the merchant starts its window one tick
+  before the request it receives). Refused at 275/300 ms: shortfall 4,475–4,624 mWh vs allowed 4,364–4,372; at
+  500 ms 7,037–7,940 vs 4,389–4,404 (`v3_e2_delay_refusals.csv`). The allowance at the second voucher is
+  3,664 + 1.1 % of the session's ≈ 64 Wh ≈ 4.37 Wh, i.e. ≈ 0.30 s at the profile's max rate (14.66 Wh/s): the
+  measured break (onset 275 ms, 8/10 at 300 ms) is that, with the meters' ±0.5 % gains deciding cases near it.
+  The round trip grows ≈ 2.5–3× the injected delay because netem delays every egress packet (request
+  segments, ACKs, and the Pi merchant's reply to the gateway); only the request's arrival moves the anchor.
+- **Aged channel** (`experiments/results/e2_delay_aged_20261201T214148Z.csv`, `v3_e2_delay_aged.csv`): 10
+  sessions in a row at 300 ms on `0x6AEf…4E97` (merchant had its 10 truly-default sessions, channel total
+  ≈ 2.1 kWh). Sessions 1–6 accepted; **7–10 refused** at their second voucher: shortfall 28,770–29,395 mWh vs
+  allowed 27,220–28,131. Each accepted 300 ms session leaves ≈ 4.5 Wh of shortfall in the channel total (#15
+  design), while these 3-voucher sessions grow the 1.1 % allowance by only ≈ 0.3 Wh each; once refused, the
+  shortfall stays (the refused voucher is not committed) and the allowance creeps up ≈ 0.3 Wh per session.

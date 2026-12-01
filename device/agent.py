@@ -36,6 +36,7 @@ for _path in (_HERE, _HERE.parent / "shared"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
+from profiles import ServiceProfile, get_profile  # noqa: E402
 from sensor import MWH_PER_KWH, KwhMeter, SensorEvent  # noqa: E402
 from voucher import Voucher  # noqa: E402
 
@@ -46,6 +47,19 @@ condition in the M5 matrix, short enough that a lost voucher expires."""
 DEFAULT_PRICE_WEI_PER_KWH = 140_000_000_000_000
 """0.35 EUR/kWh at a nominal 2500 EUR/ETH. A unit for the demo, not a claim —
 the thesis reports gas, and EUR only against one pinned price on one date."""
+
+
+def refuse_merchant_key(env: dict[str, str] | None = None) -> None:
+    """v3 F3: the device must not hold the merchant key. It belongs only to the
+    merchant service (its own process and user; docs/merchant-deploy.md). Checked in
+    the given env and the process environment (load_env copies .env into it)."""
+    for source in (env or {}, os.environ):
+        if (source.get("MERCHANT_PRIVATE_KEY") or "").strip():
+            raise SystemExit(
+                "v3 F3: MERCHANT_PRIVATE_KEY is in the device environment. The merchant key "
+                "belongs only to the merchant service; remove it from the device .env "
+                "(docs/merchant-deploy.md)."
+            )
 
 
 class AgentConfig:
@@ -63,7 +77,15 @@ class AgentConfig:
         chain_id: int,
         price_wei_per_kwh: int = DEFAULT_PRICE_WEI_PER_KWH,
         deadline_seconds: int = DEFAULT_DEADLINE_SECONDS,
+        profile: ServiceProfile | None = None,
     ) -> None:
+        """`profile` (v3, F2-E) is the source of truth for price and serviceRef when
+        given: the gateway checks against the same profile. Without one the v2
+        constructor arguments apply (unit tests, legacy callers)."""
+        if profile is not None:
+            if profile.price_per_units != MWH_PER_KWH:
+                raise ValueError(f"profile {profile.id}: the kWh agent prices per mWh")
+            price_wei_per_kwh = profile.price_wei
         if price_wei_per_kwh <= 0:
             raise ValueError("price_wei_per_kwh must be positive")
         if deadline_seconds <= 0:
@@ -74,20 +96,37 @@ class AgentConfig:
         self.chain_id = chain_id
         self.price_wei_per_kwh = price_wei_per_kwh
         self.deadline_seconds = deadline_seconds
+        self.profile = profile
+
+    @property
+    def profile_id(self) -> str | None:
+        return self.profile.id if self.profile is not None else None
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> AgentConfig:
         e = os.environ if env is None else env
+        refuse_merchant_key(e)
         required = ("CHANNEL_ADDRESS", "VERIFYING_CONTRACT", "CHAIN_ID")
         missing = [k for k in required if not e.get(k)]
         if missing:
             raise KeyError(f"missing required env vars: {', '.join(missing)}")
+        # v3 F2-E: the price comes from the service profile (SERVICE_PROFILE, default
+        # ev_charging), the same file the gateway checks against. A leftover
+        # PRICE_WEI_PER_KWH that disagrees would make every voucher amount_mismatch,
+        # so it is refused here instead of failing at the gateway.
+        profile = get_profile(e.get("SERVICE_PROFILE") or None)
+        legacy = e.get("PRICE_WEI_PER_KWH", "").strip()
+        if legacy and int(legacy) != profile.price_wei:
+            raise ValueError(
+                f"PRICE_WEI_PER_KWH={legacy} disagrees with profile {profile.id} "
+                f"({profile.price_wei}); set SERVICE_PROFILE instead (e.g. ev_charging_scaled)"
+            )
         return cls(
             channel=e["CHANNEL_ADDRESS"],
             verifying_contract=e["VERIFYING_CONTRACT"],
             chain_id=int(e["CHAIN_ID"]),
-            price_wei_per_kwh=int(e.get("PRICE_WEI_PER_KWH", DEFAULT_PRICE_WEI_PER_KWH)),
             deadline_seconds=int(e.get("VOUCHER_DEADLINE_SECONDS", DEFAULT_DEADLINE_SECONDS)),
+            profile=profile,
         )
 
 
@@ -110,7 +149,9 @@ class SignedVoucher:
         event: SensorEvent,
         t1_ns: int,
         t1_mono_ns: int,
+        profile_id: str | None = None,
     ) -> None:
+        self.profile_id = profile_id
         self.voucher = voucher
         self.signature = signature
         self.device_address = device_address
@@ -141,12 +182,17 @@ class SignedVoucher:
             "deviceAddress": self.device_address,
             "chainId": self.chain_id,
             "verifyingContract": self.verifying_contract,
+            "profile": self.profile_id,
             "service": {
                 "sessionId": self.event.session_id,
                 "sequence": self.event.sequence,
+                # v3 F2: profile-generic names; the gateway hashes cumulativeUnits.
+                "energyUnits": self.event.energy_mwh,
+                "cumulativeUnits": self.event.cumulative_mwh,
+                "timestamp": self.event.timestamp,
+                # v2 names, kept for existing log readers.
                 "energyMwh": self.event.energy_mwh,
                 "cumulativeMwh": self.event.cumulative_mwh,
-                "timestamp": self.event.timestamp,
             },
             "marks": {"t0_ns": self.event.t0_ns, "t1_ns": self.t1_ns},
         }
@@ -295,6 +341,7 @@ class DeviceAgent:
             event=event,
             t1_ns=t1_ns,
             t1_mono_ns=t1_mono_ns,
+            profile_id=self.config.profile_id,
         )
 
     def run_tick(self, event: SensorEvent) -> SignedVoucher:
@@ -302,6 +349,26 @@ class DeviceAgent:
         signed = self.handle_event(event)
         self.transport.send(signed)
         return signed
+
+
+def meter_for(config: AgentConfig, *, power_kw: float, tick_seconds: float, seed: int | None) -> KwhMeter:
+    """The meter for a run (v3 F2-D/E).
+
+    With a profile: the profile's simulator on the wall clock, so a no-gap run
+    still claims a physical rate. The `--power-kw/--tick-seconds` flags must then
+    agree with the profile: the gateway's limit is derived from the profile, so a
+    run metered differently would be rejected for reasons unrelated to the test.
+    Without a profile: the v2 nominal meter.
+    """
+    if config.profile is None:
+        return KwhMeter(power_kw=power_kw, tick_seconds=tick_seconds, seed=seed)
+    s = config.profile.simulator
+    if (power_kw, tick_seconds) != (s.power_kw, s.tick_seconds):
+        raise SystemExit(
+            f"--power-kw {power_kw} / --tick-seconds {tick_seconds} disagree with profile "
+            f"{config.profile.id} ({s.power_kw} kW, {s.tick_seconds} s); edit the profile instead"
+        )
+    return KwhMeter.from_profile(config.profile, seed=seed, clock="wall")
 
 
 def load_account(env: dict[str, str] | None = None) -> LocalAccount:

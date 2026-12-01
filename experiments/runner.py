@@ -46,7 +46,6 @@ import statistics
 import subprocess
 import sys
 import time
-import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -126,6 +125,11 @@ gateway's RPC **host only** — never the URL, which for a dedicated endpoint
 holds the API key. Filled from `/health` when a failed run got no reply."""
 RECORD_COLUMNS = RECORD_COLUMNS + RPC_RECORD_COLUMNS
 # --- end exp/rpc --------------------------------------------------------------
+RECORD_COLUMNS = RECORD_COLUMNS + ["profile", "merchant_location", "merchant_ms",
+                                   "tls", "tls_handshake_ms", "merchant_tls",  # v3 F4
+                                   "receipt", "t_receipt_verify_ms", "reject_code"]  # v3 F5
+"""v3 F2-E: service profile id per row; F3: where the merchant countersigned and the
+gateway->merchant round trip. Earlier CSVs lack them (v2: merchant on the device)."""
 
 
 def say(msg: str) -> None:
@@ -182,8 +186,9 @@ def commit_id(head: str, dirty: bool) -> str:
 
 
 def gateway_health(url: str) -> dict[str, Any]:
-    with urllib.request.urlopen(f"{url}/health", timeout=10) as resp:
-        return json.load(resp)
+    from shared.tls import get_json  # v3 F4: https, pinned to the project CA
+
+    return get_json(f"{url}/health")
 
 
 def preflight(args: argparse.Namespace) -> dict[str, Any]:
@@ -385,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M5: N settled runs for one condition.")
     parser.add_argument("--transport", choices=[*TRANSPORTS, "ble"], required=True)
     parser.add_argument("--n", type=int, default=30, help="runs (CLAUDE.md: N>=30)")
-    parser.add_argument("--gateway", default="http://127.0.0.1:8000", help="gateway URL, laptop side")
+    parser.add_argument("--gateway", default="https://127.0.0.1:8000", help="gateway URL, laptop side (v3 F4: https)")
     parser.add_argument("--gap-min", type=float, default=None, help="default: per chain")
     parser.add_argument("--gap-max", type=float, default=None, help="default: per chain")
     parser.add_argument(

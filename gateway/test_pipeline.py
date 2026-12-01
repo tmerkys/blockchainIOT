@@ -147,8 +147,19 @@ def _relay(r: Relayer, n: int = 1):
 
 def test_pipeline_is_off_by_default():
     assert RelayerConfig().pipeline is False
-    assert RelayerConfig.from_env({}).pipeline is False
-    assert RelayerConfig.from_env({"GATEWAY_PIPELINE": "1"}).pipeline is True
+    # v3 F3: from_env needs a merchant service unless device-supplied is explicit.
+    legacy = {"GATEWAY_MERCHANT_MODE": "device_supplied"}
+    assert RelayerConfig.from_env(legacy).pipeline is False
+    assert RelayerConfig.from_env({**legacy, "GATEWAY_PIPELINE": "1"}).pipeline is True
+
+
+def test_from_env_requires_a_merchant_service_or_explicit_legacy_mode():
+    import pytest
+
+    with pytest.raises(ValueError, match="MERCHANT_URL"):
+        RelayerConfig.from_env({})
+    assert RelayerConfig.from_env({"MERCHANT_URL": "http://10.0.0.2:8100"}).merchant_url == "http://10.0.0.2:8100"
+    assert RelayerConfig.from_env({"GATEWAY_MERCHANT_MODE": "device_supplied"}).merchant_url is None
 
 
 def test_default_path_returns_a_plain_relay_result():

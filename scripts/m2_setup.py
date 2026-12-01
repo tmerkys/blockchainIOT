@@ -19,6 +19,13 @@ Who pays for what, and why it is not an accident:
     signs for it. It defaults to `DEVICE_PRIVATE_KEY` so M1's `.env` keeps
     working, but it is a different role and gets a different name.
   * The gateway pays gas for `settle()`, as before.
+  * `PAYOUT_ADDRESS` receives every payment (v3, F1). It is the merchant's
+    cold wallet, separate from the merchant's *signing* key, and `open()` only
+    accepts it with the merchant's EIP-712 consent over
+    OpenTerms(device, gateway, merchant, payout, deadline). That consent comes
+    from `MERCHANT_OPEN_CONSENT` (+ `MERCHANT_ADDRESS`, `MERCHANT_OPEN_CONSENT_DEADLINE`)
+    if the merchant signed it elsewhere, otherwise it is signed here with
+    `MERCHANT_PRIVATE_KEY`, valid for `--consent-ttl` seconds of chain time.
 
 Deployment goes through web3 rather than `forge create` so the whole setup is
 one command; the bytecode still comes from the Foundry artifact, so `forge
@@ -47,6 +54,7 @@ from web3.logs import DISCARD  # noqa: E402
 
 from scripts.e2e_m1 import ARTIFACT, ENV_FILE, load_env, require  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
+from shared.envcheck import env_address  # noqa: E402
 
 DEPLOY_TIMEOUT_S = 120
 NONCE_RETRIES = 3
@@ -123,6 +131,74 @@ def deploy(w3: Web3, funder: Any, abi: list[dict[str, Any]], bytecode: str) -> A
     return w3.eth.contract(address=address, abi=abi)
 
 
+def merchant_consent(
+    env: dict[str, str],
+    *,
+    device: str,
+    gateway: str,
+    payout: str,
+    chain_id: int,
+    contract: str | None,
+    deadline: int,
+) -> tuple[str, HexBytes | None, int]:
+    """(merchant address, consent signature, consent deadline) for `open()`.
+
+    v3 F3: the merchant key is never on this machine. The consent comes from the
+    merchant service (`MERCHANT_URL`, POST /consent), which signs with its own key
+    and chooses its own payout and deadline; or from a pre-signed
+    `MERCHANT_OPEN_CONSENT` (+ `MERCHANT_ADDRESS`, `MERCHANT_OPEN_CONSENT_DEADLINE`).
+    The `payout` argument is what this run EXPECTS (`PAYOUT_ADDRESS`); a merchant
+    answering with another payout is refused. With no contract yet (fresh deploy
+    pending) only the address is resolved and the signature is None.
+    """
+    pre = env.get("MERCHANT_OPEN_CONSENT", "").strip()
+    if pre:
+        if contract is None:
+            # The consent binds verifyingContract; it cannot predate the deploy.
+            raise SystemExit("MERCHANT_OPEN_CONSENT needs --contract (it is signed for one deployment)")
+        (pre_deadline,) = require(env, "MERCHANT_OPEN_CONSENT_DEADLINE")
+        return env_address(env, "MERCHANT_ADDRESS"), HexBytes(pre), int(pre_deadline)
+    if env.get("MERCHANT_PRIVATE_KEY", "").strip():
+        raise SystemExit(
+            "v3 F3: MERCHANT_PRIVATE_KEY is in this env file. The merchant key must not be on the "
+            "gateway PC; get consent from the merchant service (MERCHANT_URL) instead."
+        )
+    url = env.get("MERCHANT_URL", "").strip()
+    if not url:
+        raise SystemExit("need MERCHANT_URL (the merchant service) or a pre-signed MERCHANT_OPEN_CONSENT")
+    if contract is None:
+        return env_address(env, "MERCHANT_ADDRESS"), None, deadline
+    # v3 F4: the same TLS/mTLS client the gateway uses for the merchant (pinned CA, gateway
+    # client certificate); plain http only with GATEWAY_MERCHANT_PLAIN_HTTP=1.
+    from gateway.merchant_client import MerchantClient
+
+    certs = REPO_ROOT / "certs"
+    mc = MerchantClient.from_config(
+        url,
+        ca=env.get("MERCHANT_TLS_CA") or (str(certs / "ca.pem") if (certs / "ca.pem").exists() else None),
+        cert=env.get("GATEWAY_CLIENT_CERT") or (str(certs / "gateway-client.pem") if (certs / "gateway-client.pem").exists() else None),
+        key=env.get("GATEWAY_CLIENT_KEY") or (str(certs / "gateway-client.key") if (certs / "gateway-client.key").exists() else None),
+        allow_plain=env.get("GATEWAY_MERCHANT_PLAIN_HTTP", "").strip() in ("1", "true", "yes"),
+    )
+    r = mc.session.post(f"{url.rstrip('/')}/consent", json={"device": device, "gateway": gateway}, timeout=15)
+    if r.status_code != 200:
+        raise SystemExit(f"merchant service refused consent: HTTP {r.status_code} {r.text[:200]}")
+    c = r.json()
+    if Web3.to_checksum_address(c["verifyingContract"]) != Web3.to_checksum_address(contract):
+        raise SystemExit(f"merchant service signs for {c['verifyingContract']}, not {contract}: "
+                         "update MERCHANT_VERIFYING_CONTRACT on the merchant first")
+    if int(c["chainId"]) != chain_id:
+        raise SystemExit(f"merchant service signs for chain {c['chainId']}, not {chain_id}")
+    if Web3.to_checksum_address(c["payout"]) != Web3.to_checksum_address(payout):
+        raise SystemExit(f"merchant service pays out to {c['payout']}, but PAYOUT_ADDRESS is {payout}")
+    return Web3.to_checksum_address(c["merchant"]), HexBytes(c["consent"]), int(c["deadline"])
+
+
+def consent_deadline(w3: Web3, ttl_s: int) -> int:
+    """Chain time + ttl: the contract compares against block.timestamp, not this clock."""
+    return int(w3.eth.get_block("latest")["timestamp"]) + ttl_s
+
+
 def open_channel(
     w3: Web3,
     contract: Any,
@@ -131,6 +207,9 @@ def open_channel(
     gateway: str,
     merchant: str,
     deposit: int,
+    payout: str,
+    consent: bytes,
+    consent_deadline: int,
 ) -> str:
     """Escrow the deposit for the Pi and return the channel id.
 
@@ -141,7 +220,7 @@ def open_channel(
     receipt = send(
         w3,
         funder,
-        contract.functions.open(device, gateway, merchant),
+        contract.functions.open(device, gateway, merchant, payout, consent_deadline, bytes(consent)),
         "open()",
         value=deposit,
     )
@@ -149,7 +228,8 @@ def open_channel(
     if not events:
         raise SystemExit("open() mined but emitted no ChannelOpened — wrong ABI?")
     args = events[0]["args"]
-    print(f"  channel {args['channel']}  deposit {w3.from_wei(args['deposit'], 'ether')} ETH")
+    print(f"  channel {args['channel']}  deposit {w3.from_wei(args['deposit'], 'ether')} ETH"
+          f"  payout {args['payout']}")
     return args["channel"]
 
 
@@ -192,6 +272,12 @@ def main(argv: list[str] | None = None) -> int:
         help="reuse an already-deployed PaymentChannel instead of deploying a new one",
     )
     parser.add_argument(
+        "--consent-ttl",
+        type=int,
+        default=3600,
+        help="seconds (chain time) the merchant's open() consent stays valid",
+    )
+    parser.add_argument(
         "--env-file",
         type=Path,
         default=ENV_FILE,
@@ -207,13 +293,13 @@ def main(argv: list[str] | None = None) -> int:
     env = load_env(args.env_file)
     (rpc_url,) = require(env, "RPC_URL")
     chain_id = int(env.get("CHAIN_ID", "31337"))
-    gateway_key, merchant_key = require(env, "GATEWAY_PRIVATE_KEY", "MERCHANT_PRIVATE_KEY")
+    (gateway_key,) = require(env, "GATEWAY_PRIVATE_KEY")
+    payout = env_address(env, "PAYOUT_ADDRESS")
     # The device's own key is not a funder; see the module docstring.
     funder_key = env.get("FUNDER_PRIVATE_KEY") or require(env, "DEVICE_PRIVATE_KEY")[0]
 
     funder = Account.from_key(funder_key)
     gateway = Account.from_key(gateway_key)
-    merchant = Account.from_key(merchant_key)
 
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 10}))
     if not w3.is_connected():
@@ -223,7 +309,15 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"chain id mismatch: .env says {chain_id}, the node says {observed}")
 
     device = w3.to_checksum_address(args.device_address)
-    if device in {funder.address, gateway.address, merchant.address}:
+    merchant_address, consent, deadline = merchant_consent(
+        env, device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
+        contract=args.contract, deadline=consent_deadline(w3, args.consent_ttl),
+    )
+    if payout in {device, funder.address, gateway.address, merchant_address}:
+        # Not a contract rule (the merchant may consent to any payout). It is the
+        # experiment's: a payout equal to a signing key reproduces v2's exposure.
+        raise SystemExit(f"PAYOUT_ADDRESS {payout} is also a signer/funder; use the merchant's cold wallet")
+    if device in {funder.address, gateway.address, merchant_address}:
         # Not a contract rule — `settle()` would happily verify three signatures
         # from one key. It is the experiment's rule: a channel whose signers are
         # not three distinct parties cannot demonstrate H2 either way.
@@ -236,7 +330,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  device (Pi)  {device}   <- signs, never pays")
     print(f"  funder       {funder.address}   <- escrows the deposit")
     print(f"  gateway      {gateway.address}   <- pays gas")
-    print(f"  merchant     {merchant.address}   <- receives funds")
+    print(f"  merchant     {merchant_address}   <- signs, receives nothing")
+    print(f"  payout       {payout}   <- receives funds (merchant-consented)")
 
     abi, bytecode = load_artifact()
 
@@ -252,6 +347,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  reusing deployment at {address}")
     else:
         contract = deploy(w3, funder, abi, bytecode)
+        # The consent binds verifyingContract, so it can only be signed now.
+        merchant_address, consent, deadline = merchant_consent(
+            env, device=device, gateway=gateway.address, payout=payout, chain_id=chain_id,
+            contract=contract.address, deadline=consent_deadline(w3, args.consent_ttl),
+        )
 
     print("\n=== 3. open the Pi's channel =====================================")
     channel = open_channel(
@@ -260,8 +360,11 @@ def main(argv: list[str] | None = None) -> int:
         funder,
         device,
         gateway.address,
-        merchant.address,
+        merchant_address,
         w3.to_wei(args.deposit_eth, "ether"),
+        payout,
+        consent,
+        deadline,
     )
 
     print("\n=== 4. update the gateway's .env =================================")
@@ -283,14 +386,14 @@ def main(argv: list[str] | None = None) -> int:
     print(f"    CHANNEL_ADDRESS={channel}")
     print(f"    VERIFYING_CONTRACT={contract.address}")
     print(f"    CHAIN_ID={chain_id}")
+    # v3 F5: the device verifies the gateway's signed receipts against this pinned address.
+    print(f"    GATEWAY_ADDRESS={gateway.address}")
     print("    DEVICE_KEYSTORE=/home/merkys/magis/device/keystore/device.json")
     print("    DEVICE_KEYSTORE_PASSWORD=<the passphrase you chose on the Pi>")
     print(f"    GATEWAY_URL=http://<laptop-ip>:{port}")
-    # Deliberately not echoed. This was harmless while every key in .env was an
-    # anvil dev key, and stopped being harmless the moment the same line ran
-    # against a public testnet: printed secrets end up in scrollback, CI logs
-    # and pasted transcripts, and a "testnet-only" key is still a key.
-    print("    MERCHANT_PRIVATE_KEY=<copy from the gateway's .env; not printed here>")
+    # v3 F3: the Pi must NOT get the merchant key; the merchant service holds it
+    # (docs/merchant-deploy.md). The device refuses to start if it finds one.
+    print("    SERVICE_PROFILE=<the gateway's GATEWAY_SERVICE_PROFILE>")
     print("\n  Then, on the Pi:  ./venv/bin/python device/run_tick.py")
     return 0
 

@@ -9,8 +9,12 @@ cannot move funds on its own signature.
 - **Spec and hypotheses:** [`CLAUDE.md`](CLAUDE.md) (H1 latency/cost, H2 security/throughput).
 - **Lab log — every run, commit and decision:** [`docs/measurements.md`](docs/measurements.md).
 - **Results summary for the thesis text:** [`docs/thesis-brief.md`](docs/thesis-brief.md).
-- **Final results:** tag `results-v1`. Raw data in `experiments/results/`, statistics and figures
-  in `experiments/analysis/`.
+- **Results:** tags `results-v1` (H1/H2), `results-v2` (RPC, finality, concurrency) and
+  `results-v3` (security revision: payout, policy, merchant service, TLS, signed receipts; report
+  [`docs/report_v3.md`](docs/report_v3.md), spec [`docs/prototype_v3_spec.md`](docs/prototype_v3_spec.md)).
+  Raw data in `experiments/results/`, statistics and figures in `experiments/analysis/`. Older
+  results are reproduced from their tags; the code has no legacy modes.
+- **Replication guide (v3):** [`docs/replication.md`](docs/replication.md).
 
 Testnets only. No mainnet keys, funds or transactions; the mainnet cost table uses read-only RPC.
 
@@ -21,9 +25,11 @@ Testnets only. No mainnet keys, funds or transactions; the mainnet cost table us
 | `contracts/` | Foundry project: `PaymentChannel.sol`, `VoucherLib.sol`, tests incl. the H2 abuse suite; `test/baseline/SingleSigChannel.sol` is a test-only single-signature baseline for the throughput comparison |
 | `shared/voucher.py` | canonical EIP-712 voucher, shared by device and gateway |
 | `device/` | runs on the Pi: key generation, agent, simulated kWh meter, HTTP transport, `run_batch.py` (experiment leg) |
-| `gateway/` | FastAPI gateway: verify, co-sign, submit, await receipt |
-| `scripts/` | setup (`m2_setup.py`), gateway launcher (`gateway_serve.py`), M1 local e2e, H2 live attack |
-| `experiments/` | `runner.py` (drives sessions over SSH), `analyze.py`, `costs.py`, `throughput.py` |
+| `gateway/` | FastAPI gateway: verify, policy (service profile, token bucket), ask the merchant, co-sign, submit, signed receipt |
+| `merchant/` | v3 merchant service (own process and Linux user on the Pi, own meter, mTLS); deployment in `docs/merchant-deploy.md` |
+| `config/service_profiles.json` | service profiles (`ev_charging`, `ev_charging_scaled`) |
+| `scripts/` | `setup_contracts_lib.sh` (pinned Solidity libs), `verify_build.py`, `m2_setup.py`, `gateway_serve.py`, `make_certs.sh`, `verify_onchain.py`, `clock_probe.py`, H2 live attack |
+| `experiments/` | v1/v2: `runner.py`, `analyze.py`, `costs.py`, `throughput.py`; v3: `e2_stack.py`, `e2_run.py`, `e4_sweep.py`, `e4_live_fresh.py`, `analyze_v3.py` |
 
 ## Reproduce
 
@@ -33,9 +39,10 @@ WiFi), SSH access to it (`magis-pi` host alias), testnet ETH for the gateway and
 ```bash
 # laptop
 python -m venv venv && venv/Scripts/pip install -r requirements.txt   # venv/bin/ on Linux/macOS
-cd contracts                  # contracts/lib/ is gitignored; install the pinned libraries:
-forge install --no-git foundry-rs/forge-std@v1.16.2 OpenZeppelin/openzeppelin-contracts@v5.7.0
-forge build && forge test -vv && cd ..
+bash scripts/setup_contracts_lib.sh --verify  # contracts/lib/ is gitignored: pinned forge-std v1.16.2 and
+                                              # OpenZeppelin v5.7.0 (tag + commit), build, compare with the
+                                              # deployed v3 contract (read-only RPC)
+(cd contracts && forge test -vv)
 cp .env.example .env          # fill in RPC, chain id and testnet keys; see comments in the file
 
 # Pi (clone of this repo at ~/magis, same commit as the laptop)
@@ -62,9 +69,12 @@ python experiments/throughput.py       # H2: 3-of-3 vs single-signature baseline
 python scripts/h2_live.py              # H2: live attack from the gateway (expected to fail)
 ```
 
-Every session is logged in `docs/measurements.md` with the commit both machines ran.
+Every session is logged in `docs/measurements.md` with the commit both machines ran. The commands
+above are the v1/v2 flow; the v3 setup (merchant service, certificates, consent-based `open()`) and
+experiments E1–E5 are in [`docs/replication.md`](docs/replication.md).
 
 ## Not included
 
 Bluetooth transport (no adapter), energy in joules (no power meter; CPU time is reported as a proxy),
-and the regulatory analysis (H3), which is in the thesis text.
+the regulatory analysis (H3), which is in the thesis text, and v3 spec F6 (`toll`, `sensor_data`,
+`agent_compute` profiles) with its experiments E6/E7.

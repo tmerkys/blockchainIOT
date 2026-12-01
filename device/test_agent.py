@@ -282,16 +282,33 @@ def test_config_from_env_requires_channel_parameters():
 
 
 def test_config_from_env_reads_overrides():
+    # v3 F2-E: price comes from the service profile; SERVICE_PROFILE picks it.
     config = AgentConfig.from_env(
         {
             "CHANNEL_ADDRESS": CHANNEL,
             "VERIFYING_CONTRACT": VERIFYING_CONTRACT,
             "CHAIN_ID": "84532",
-            "PRICE_WEI_PER_KWH": "1000",
+            "SERVICE_PROFILE": "ev_charging_scaled",
             "VOUCHER_DEADLINE_SECONDS": "60",
         }
     )
-    assert (config.chain_id, config.price_wei_per_kwh, config.deadline_seconds) == (84532, 1000, 60)
+    assert (config.chain_id, config.price_wei_per_kwh, config.deadline_seconds) == (84532, 1_400_000_000_000, 60)
+    assert config.profile_id == "ev_charging_scaled"
+
+
+def test_config_refuses_a_price_that_disagrees_with_the_profile():
+    # Was: PRICE_WEI_PER_KWH overrode the price (v2). A device priced differently
+    # from the gateway's profile would fail every voucher with amount_mismatch,
+    # so the disagreement is refused at startup instead.
+    with pytest.raises(ValueError, match="disagrees with profile"):
+        AgentConfig.from_env(
+            {
+                "CHANNEL_ADDRESS": CHANNEL,
+                "VERIFYING_CONTRACT": VERIFYING_CONTRACT,
+                "CHAIN_ID": "84532",
+                "PRICE_WEI_PER_KWH": "1000",
+            }
+        )
 
 
 def test_load_account_from_raw_key():
@@ -358,3 +375,19 @@ def test_unresumed_agent_still_starts_at_zero():
     voucher = agent.build_voucher(_event(cumulative_mwh=28_000))
     assert voucher.cumulativeAmount == agent.price(28_000)
     assert voucher.nonce == 1
+
+
+def test_load_env_returns_environment_overrides(tmp_path, monkeypatch):
+    """Smoke test v3-S3 finding: an env override must reach the RETURNED dict too."""
+    from run_tick import load_env
+
+    f = tmp_path / ".env"
+    f.write_text("GATEWAY_URL=https://file:8000\nOTHER=from-file\n", encoding="utf-8")
+    monkeypatch.setenv("GATEWAY_URL", "https://override:8001")
+    monkeypatch.delenv("OTHER", raising=False)
+    env = load_env(f)
+    assert env["GATEWAY_URL"] == "https://override:8001"
+    assert env["OTHER"] == "from-file"
+    # #22: a key that exists ONLY in the environment (an overlay flag) must be there too
+    monkeypatch.setenv("ONLY_IN_ENV_FLAG", "1")
+    assert load_env(f)["ONLY_IN_ENV_FLAG"] == "1"

@@ -34,8 +34,11 @@ from pydantic import BaseModel
 from web3 import Web3
 from web3.exceptions import ContractLogicError, TimeExhausted
 
+from gateway.merchant_client import MerchantClient, MerchantUnavailable
+from gateway.policy import PolicyRejected, ServicePolicy
+from shared.profiles import DEFAULT_PROFILE, get_profile
 from shared.rpc import redact, rpc_host
-from shared.voucher import Voucher
+from shared.voucher import Voucher, sign_receipt
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +102,8 @@ SETTLE_ABI: list[dict[str, Any]] = [
             {"name": "paid", "type": "uint256"},
             {"name": "nonce", "type": "uint256"},
             {"name": "closed", "type": "bool"},
+            # v3 (F1): appended, so indices 0-7 are unchanged.
+            {"name": "payout", "type": "address"},
         ],
     },
 ]
@@ -143,6 +148,30 @@ class VoucherRejected(Exception):
 
 class RelayerNotReady(Exception):
     """Gateway is missing configuration it needs to relay (e.g. its own key)."""
+
+
+
+
+def _cert(name: str) -> str | None:
+    """Default TLS material location: <repo>/certs/<name> (scripts/make_certs.sh), if present."""
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "certs" / name
+    return str(path) if path.exists() else None
+
+def _merchant_url(env: Mapping[str, str]) -> str | None:
+    """v3 F3: a deployed gateway gets countersignatures from the merchant service.
+    Without MERCHANT_URL it refuses to start, unless GATEWAY_MERCHANT_MODE=device_supplied
+    says, explicitly, that the device supplies them (the pre-F3 behaviour)."""
+    url = env.get("MERCHANT_URL", "").strip()
+    mode = env.get("GATEWAY_MERCHANT_MODE", "").strip().lower() or "service"
+    if mode not in ("service", "device_supplied"):
+        raise ValueError("GATEWAY_MERCHANT_MODE must be 'service' or 'device_supplied'")
+    if mode == "device_supplied":
+        return None
+    if not url:
+        raise ValueError("MERCHANT_URL is not set (v3 F3); or set GATEWAY_MERCHANT_MODE=device_supplied")
+    return url
 
 
 @dataclass(frozen=True)
@@ -194,6 +223,33 @@ class RelayerConfig:
     receipt_timeout: float = RECEIPT_TIMEOUT_S
     """Receipt wait in pipelining mode only (env `GATEWAY_RECEIPT_TIMEOUT_S`);
     the default path keeps the module constant."""
+
+    # --- v3 F2: service plausibility policy --------------------------------
+    policy: bool = False
+    """Check service plausibility (`gateway/policy.py`) before relaying. Off in a
+    bare `RelayerConfig()` so unit tests stay as they were; `from_env` turns it
+    ON unless `GATEWAY_POLICY=0` (the E5 ablation switch)."""
+
+    merchant_url: str | None = None
+    """v3 F3: the merchant service (env `MERCHANT_URL`). When set (service mode), the
+    gateway asks it to countersign every voucher and refuses a `sigMerchant` from
+    the device. Unset in a bare `RelayerConfig()` (unit tests: device-supplied)."""
+
+    # --- v3 F4: TLS to the merchant (mTLS: the merchant requires our client cert) ---
+    merchant_tls_ca: str | None = None
+    gateway_client_cert: str | None = None
+    gateway_client_key: str | None = None
+    receipts: bool = True
+    """v3 F5: sign a SettlementReceipt for held/settled vouchers. Env GATEWAY_RECEIPTS=0 turns it
+    off — the E2 ablation switch, so V1/V2 contain no receipt signing (V3 = on)."""
+    merchant_plain_http: bool = False
+    """Explicit legacy flag (env GATEWAY_MERCHANT_PLAIN_HTTP=1); without it an http://
+    MERCHANT_URL is refused. No silent fallback."""
+
+    service_profile: str = DEFAULT_PROFILE
+    """The one profile this gateway serves (env `GATEWAY_SERVICE_PROFILE`). A
+    voucher naming another profile is rejected, so a device cannot pick a more
+    permissive one."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> RelayerConfig:
@@ -259,6 +315,14 @@ class RelayerConfig:
             ),
             pipeline=boolean("GATEWAY_PIPELINE", defaults.pipeline),
             receipt_timeout=number("GATEWAY_RECEIPT_TIMEOUT_S", defaults.receipt_timeout),
+            policy=boolean("GATEWAY_POLICY", True),
+            merchant_url=_merchant_url(env),
+            merchant_tls_ca=env.get("MERCHANT_TLS_CA", "").strip() or _cert("ca.pem"),
+            gateway_client_cert=env.get("GATEWAY_CLIENT_CERT", "").strip() or _cert("gateway-client.pem"),
+            gateway_client_key=env.get("GATEWAY_CLIENT_KEY", "").strip() or _cert("gateway-client.key"),
+            merchant_plain_http=boolean("GATEWAY_MERCHANT_PLAIN_HTTP", False),
+            receipts=boolean("GATEWAY_RECEIPTS", True),
+            service_profile=env.get("GATEWAY_SERVICE_PROFILE", "").strip() or defaults.service_profile,
         )
 
 
@@ -275,6 +339,26 @@ class RelayResult(BaseModel):
     reason: str | None = None
     closed: bool = False
     """True when this transaction was `close()` rather than `settle()`."""
+    held: bool = False
+    """v3 F2: accepted on the hold path (channel mode): verified and policy-checked,
+    kept as the channel's latest voucher, no transaction."""
+    profile: str | None = None
+    """v3 F2: the service profile the gateway checked against (None: policy off)."""
+    merchantLocation: str | None = None
+    """v3 F3: where the countersigning merchant runs (from the merchant service);
+    `device_supplied` when the device sent `sigMerchant` (legacy/unit tests)."""
+    merchantMs: float | None = None
+    """v3 F3: gateway -> merchant countersign round trip (ms, gateway clock)."""
+    merchantTls: str | None = None
+    """v3 F4: the gateway -> merchant link: "off" | "tls" | "mtls"."""
+    # --- v3 F5: signed response -------------------------------------------------
+    receipt: dict[str, Any] | None = None
+    """SettlementReceipt {channel, nonce, cumulativeAmount, txHash, chainId}: present only for
+    a held voucher (txHash = 0) or a settlement that mined successfully."""
+    receiptSig: str | None = None
+    """The gateway key's EIP-712 signature over `receipt` (shared/voucher.py)."""
+    receiptSignMs: float | None = None
+    """Gateway CPU time to sign it (E5)."""
 
     channel: str
     nonce: int
@@ -356,6 +440,98 @@ class Relayer:
         self._nonces: NonceManager | None = None
         self._channel_devices: dict[str, str] = {}
         self._pipeline_lock = threading.Lock()
+        # v3 F2: built once, so a bad profile fails at startup, not on a voucher.
+        self.merchant: MerchantClient | None = (
+            MerchantClient.from_config(
+                self.config.merchant_url, ca=self.config.merchant_tls_ca,
+                cert=self.config.gateway_client_cert, key=self.config.gateway_client_key,
+                allow_plain=self.config.merchant_plain_http,
+            )
+            if self.config.merchant_url
+            else None
+        )
+        self.policy: ServicePolicy | None = (
+            ServicePolicy(
+                get_profile(self.config.service_profile),
+                paid_of=lambda ch: int(self.channel_state(ch)["paid"]),
+            )
+            if self.config.policy
+            else None
+        )
+
+    def _admit(
+        self, voucher: Voucher, service: dict[str, Any] | None, profile: str | None, t2: float | None
+    ) -> Any:
+        """Run the F2 policy (raises `PolicyRejected`); returns a pending admission
+        (commit it with `_commit` once the merchant signed), or None when the policy is off. Called only after the device signature
+        verified, so unsigned junk can neither spend an RPC nor touch state."""
+        if self.policy is None:
+            return None
+        return self.policy.admit(voucher, service, profile, time.time() if t2 is None else t2, commit=False)
+
+    def _commit(self, admission: Any) -> str | None:
+        """v3 F3: record the voucher in the policy only after the merchant countersigned."""
+        if admission is None or self.policy is None:
+            return None
+        self.policy.commit(admission)
+        return self.policy.profile.id
+
+    def _merchant_sign(
+        self, voucher: Voucher, sig_merchant: bytes | None, service: dict[str, Any] | None,
+        profile: str | None, t0: float | None,
+    ) -> tuple[bytes | None, dict[str, Any]]:
+        """v3 F3: who supplies the merchant signature. Service mode: the merchant service
+        (its meter must agree), and a device-supplied one is refused — the device must
+        not hold the merchant key. Otherwise (legacy/unit tests): whatever the device sent."""
+        if self.merchant is None:
+            return sig_merchant, ({"merchantLocation": "device_supplied"} if sig_merchant else {})
+        if sig_merchant:
+            raise PolicyRejected(
+                "merchant_sig_from_device",
+                "this gateway gets the merchant countersignature from the merchant service; "
+                "the device must not hold the merchant key",
+            )
+        try:
+            sig, info, ms = self.merchant.countersign(voucher, service, profile, t0)
+        except MerchantUnavailable as exc:
+            raise RelayerNotReady(str(exc)) from exc
+        return bytes(sig), {"merchantLocation": info.get("location"), "merchantMs": round(ms, 3),
+                            "merchantTls": self.merchant.tls}
+
+    def _attach_receipt(self, result: Any) -> Any:
+        """v3 F5: sign what the gateway asserts — this voucher was held (txHash 0) or this
+        transaction settled it. Nothing is signed for a revert, a failure or calldata-only
+        mode: the device then records the tick as unconfirmed."""
+        if not self.config.receipts:
+            return result  # E2 ablation: no signing at all (receiptSignMs stays None)
+        settled = bool(result.submitted) and not result.reason and not getattr(result, "failure", None)
+        if self._account is None or not result.accepted or not (result.held or settled):
+            return result
+        tx_hash = result.txHash if settled else None
+        receipt = {
+            "channel": to_checksum_address(result.channel), "nonce": int(result.nonce),
+            "cumulativeAmount": int(result.cumulativeAmount),
+            "txHash": HexBytes(tx_hash).to_0x_hex() if tx_hash else "0x" + "00" * 32,
+            "chainId": int(self.config.chain_id),
+        }
+        started = time.perf_counter()
+        sig = sign_receipt(self._account, channel=receipt["channel"], nonce=receipt["nonce"],
+                           cumulative_amount=receipt["cumulativeAmount"], tx_hash=receipt["txHash"],
+                           chain_id=receipt["chainId"], verifying_contract=self.config.payment_channel)
+        result.receiptSignMs = round((time.perf_counter() - started) * 1000, 3)
+        result.receipt, result.receiptSig = receipt, HexBytes(sig).to_0x_hex()
+        return result
+
+    def _held(self, voucher: Voucher, device: str, profile: str | None, cls: type, **marks: Any) -> Any:
+        """Result for the hold path: no transaction; a signed receipt (txHash 0)."""
+        return self._attach_receipt(cls(
+            accepted=True, submitted=False, held=True, reason="held", profile=profile,
+            channel=voucher.channel, nonce=voucher.nonce,
+            cumulativeAmount=voucher.cumulativeAmount,
+            serviceRef=HexBytes(voucher.serviceRef).to_0x_hex(),
+            device=device, gateway=self.gateway_address, calldata="",
+            rpcHost=self.rpc_host, **marks,
+        ))
 
     @property
     def rpc_host(self) -> str | None:
@@ -635,6 +811,9 @@ class Relayer:
         t0: float | None = None,
         t1: float | None = None,
         t2: float | None = None,
+        service: dict[str, Any] | None = None,
+        profile: str | None = None,
+        hold: bool = False,
     ) -> RelayResult:
         """Verify, co-sign, build, and (eventually) submit one voucher.
 
@@ -645,10 +824,18 @@ class Relayer:
         """
         if self.config.pipeline:  # exp/concurrency; off by default
             return self._relay_pipelined(
-                voucher, sig_device, sig_merchant, close=close, t0=t0, t1=t1, t2=t2
+                voucher, sig_device, sig_merchant, close=close, t0=t0, t1=t1, t2=t2,
+                service=service, profile=profile, hold=hold,
             )
+        if hold and close:
+            raise VoucherRejected("hold and close are mutually exclusive")
         self.check_deadline(voucher)
         device = self.verify_device(voucher, sig_device)
+        checked = self._admit(voucher, service, profile, t2)  # v3 F2
+        sig_merchant, mfields = self._merchant_sign(voucher, sig_merchant, service, profile, t0)  # v3 F3
+        checked = self._commit(checked)  # only now: the merchant agreed
+        if hold:
+            return self._held(voucher, device, checked, RelayResult, t0=t0, t1=t1, t2=t2, **mfields)
         merchant = self.verify_merchant(voucher, sig_merchant) if sig_merchant else None
         if merchant is None and self.config.submit:
             # settle() is 3-of-3. Sending without the third signature would buy
@@ -676,8 +863,10 @@ class Relayer:
             t1=t1,
             t2=t2,
             rpcHost=self.rpc_host,  # exp/rpc
+            profile=checked,
+            **mfields,
         )
-        return self._submit(tx, result)
+        return self._attach_receipt(self._submit(tx, result))
 
     # --- pipelining (exp/concurrency; GATEWAY_PIPELINE=1, off by default) ----
     #
@@ -728,8 +917,13 @@ class Relayer:
         t0: float | None,
         t1: float | None,
         t2: float | None,
+        service: dict[str, Any] | None = None,
+        profile: str | None = None,
+        hold: bool = False,
     ) -> PipelinedResult:
         """`relay()` for pipelining mode: same checks, local nonce allocation."""
+        if hold and close:
+            raise VoucherRejected("hold and close are mutually exclusive")
         self.check_deadline(voucher)
         if self.config.device_address is not None:
             device = self.verify_device(voucher, sig_device)
@@ -737,6 +931,11 @@ class Relayer:
             device = self.recover(voucher, sig_device)
             if device != self._channel_device(voucher.channel):
                 raise VoucherRejected("bad device sig: signer is not the channel's device")
+        checked = self._admit(voucher, service, profile, t2)  # v3 F2
+        sig_merchant, mfields = self._merchant_sign(voucher, sig_merchant, service, profile, t0)  # v3 F3
+        checked = self._commit(checked)  # only now: the merchant agreed
+        if hold:
+            return self._held(voucher, device, checked, PipelinedResult, t0=t0, t1=t1, t2=t2, **mfields)
         merchant = self.verify_merchant(voucher, sig_merchant) if sig_merchant else None
         if merchant is None and self.config.submit:
             raise VoucherRejected("missing merchant signature: settle() is 3-of-3")
@@ -761,8 +960,10 @@ class Relayer:
             t1=t1,
             t2=t2,
             rpcHost=self.rpc_host,  # exp/rpc
+            profile=checked,
+            **mfields,
         )
-        return self._submit_pipelined(tx, result)
+        return self._attach_receipt(self._submit_pipelined(tx, result))
 
     def _fail(self, result: PipelinedResult, failure: str, detail: str) -> PipelinedResult:
         result.failure = failure
@@ -901,11 +1102,17 @@ class Relayer:
                 paid,
                 nonce,
                 closed,
+                payout,
             ) = self._contract.functions.channels(address).call()
         except Exception as exc:
             raise RelayerNotReady(
                 f"could not read channel {address}: {redact(str(exc), self.config.rpc_url)}"
             ) from exc
+
+        if self.policy is not None and device != ZERO_ADDRESS:
+            # v3 F3 smoke finding: let the policy reuse this read, so the channel's
+            # first voucher does not wait on its own RPC before the merchant is asked.
+            self.policy.prime(address, int(paid))
 
         return {
             "channel": address,
@@ -920,6 +1127,8 @@ class Relayer:
             "paid": paid,
             "nonce": nonce,
             "closed": closed,
+            # v3 (F1): where settlements are paid; `merchant` only signs.
+            "payout": payout,
             # What the device may still accumulate against. A voucher above this
             # reverts as "exceeds deposit", and the device cannot work that out
             # for itself without an RPC.

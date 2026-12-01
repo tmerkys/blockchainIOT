@@ -1,0 +1,7 @@
+size_pct,position,gateway,merchant,none,source
+2.0,early,0,0,3,e4_livefresh_20261201T153047Z.csv
+2.0,late,0,1,2,e4_livefresh_20261201T153047Z.csv
+8.0,early,0,0,3,e4_livefresh_20261201T153047Z.csv
+8.0,late,2,1,0,e4_livefresh_20261201T153047Z.csv
+30.0,early,0,3,0,e4_livefresh_20261201T153047Z.csv
+30.0,late,3,0,0,e4_livefresh_20261201T153047Z.csv

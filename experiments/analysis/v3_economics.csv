@@ -1,0 +1,13 @@
+chain,version,scheme,gas_per_tick,fee_wei_per_tick,fee_eur_per_tick,min_tick_value_eur_fee_le_1pct,prices,eth_eur
+base-mainnet,v2,settle every tick,77217,4.66073e+11,0.00103881,0.103881,costs_2026-10-14 median,2228.86
+base-mainnet,v2,channel 200 ticks: close/200,717.89,4.3214e+09,9.63179e-06,0.000963179,costs_2026-10-14 median,2228.86
+base-mainnet,v2,channel 200 ticks: (open+close)/200,1467.72,8.82704e+09,1.96742e-05,0.00196742,costs_2026-10-14 median,2228.86
+base-mainnet,v3,settle every tick,77836,4.69787e+11,0.00104709,0.104709,costs_2026-10-14 median,2228.86
+base-mainnet,v3,channel 200 ticks: close/200,637.515,3.83915e+09,8.55693e-06,0.000855693,costs_2026-10-14 median,2228.86
+base-mainnet,v3,channel 200 ticks: (open+close)/200,1531.86,9.21182e+09,2.05318e-05,0.00205318,costs_2026-10-14 median,2228.86
+eth-mainnet,v2,settle every tick,77229,8.98397e+12,0.020024,2.0024,costs_2026-10-14 median,2228.86
+eth-mainnet,v2,channel 200 ticks: close/200,717.83,8.35044e+10,0.000186119,0.0186119,costs_2026-10-14 median,2228.86
+eth-mainnet,v2,channel 200 ticks: (open+close)/200,1467.66,1.70732e+11,0.000380537,0.0380537,costs_2026-10-14 median,2228.86
+eth-mainnet,v3,settle every tick,77848,9.05598e+12,0.0201845,2.01845,costs_2026-10-14 median,2228.86
+eth-mainnet,v3,channel 200 ticks: close/200,637.455,7.41545e+10,0.00016528,0.016528,costs_2026-10-14 median,2228.86
+eth-mainnet,v3,channel 200 ticks: (open+close)/200,1531.8,1.78192e+11,0.000397165,0.0397165,costs_2026-10-14 median,2228.86

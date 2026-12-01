@@ -30,7 +30,7 @@ contract GatewayAbuseTest is ChannelTestBase {
         pc.settle(v, own, own, own);
 
         assertEq(_paid(), 0, "nothing moved");
-        assertEq(merchant.balance, 0);
+        assertEq(payout.balance, 0);
         assertEq(address(pc).balance, DEPOSIT, "escrow intact");
     }
 

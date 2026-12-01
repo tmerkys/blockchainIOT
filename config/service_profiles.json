@@ -1,0 +1,47 @@
+{
+  "_comment": [
+    "Service profiles (v3, F2). One entry per M2M scenario; the device builds vouchers",
+    "and the gateway checks them from the SAME entry, so price and limits cannot drift.",
+    "units: the integer base unit that is hashed and priced (ev_charging: mWh).",
+    "price: amount_wei = cumulative_units * price.wei // price.per_units; must be >= 1 wei per unit.",
+    "simulator: the shared charger model (v3 F3) both meters measure, and each meter's error:",
+    "  P(t) = power_kw * (1 + jitter * u(charger_seed, t // bucket_s)); each meter reads truth * (1 + gain),",
+    "  |gain| <= meter_noise. Limits are DERIVED from it:",
+    "  max_units_per_second = power_kw * (1 + jitter) * (1 + meter_noise) * units_per_kwh / 3600,",
+    "  merchant countersign tolerance = 2 * meter_noise * 1.1 (+ merchant_timing_allowance_s of max-rate energy),",
+    "  slack_s = tick_seconds + timing_slack_s (the first voucher already carries one tick).",
+    "burst_capacity_s: token-bucket cap, seconds of max-rate energy a channel can save up (idle cannot buy a burst).",
+    "max_amount_per_window: optional {window_s, max_wei} budget per channel, gateway clock.",
+    "service_ref: the serviceRef scheme; session_cumulative_timestamp_v2 is the v2 format."
+  ],
+  "ev_charging": {
+    "description": "EV charging, 50 kW charger, 2 s metering ticks (the v2 scenario).",
+    "unit": "mWh",
+    "display_unit": "kWh",
+    "units_per_display_unit": 1000000,
+    "price": {"wei": 140000000000000, "per_units": 1000000},
+    "service_ref": "session_cumulative_timestamp_v2",
+    "simulator": {"kind": "kwh_meter", "power_kw": 50.0, "tick_seconds": 2.0, "jitter": 0.05,
+                  "charger_seed": "magis-charger-v3", "bucket_s": 0.1, "meter_noise": 0.005},
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "merchant_timing_allowance_s": 0.25,
+    "max_amount_per_window": null,
+    "first_signer": "buyer"
+  },
+  "ev_charging_scaled": {
+    "description": "ev_charging at the M4/M5 scaled price (1.4e12 wei/kWh) used by the load runs, so testnet deposits stay small.",
+    "unit": "mWh",
+    "display_unit": "kWh",
+    "units_per_display_unit": 1000000,
+    "price": {"wei": 1400000000000, "per_units": 1000000},
+    "service_ref": "session_cumulative_timestamp_v2",
+    "simulator": {"kind": "kwh_meter", "power_kw": 50.0, "tick_seconds": 2.0, "jitter": 0.05,
+                  "charger_seed": "magis-charger-v3", "bucket_s": 0.1, "meter_noise": 0.005},
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "merchant_timing_allowance_s": 0.25,
+    "max_amount_per_window": null,
+    "first_signer": "buyer"
+  }
+}

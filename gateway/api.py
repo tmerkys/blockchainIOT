@@ -17,6 +17,7 @@ re-checks it on-chain regardless (H2). Keep it on the lab network.
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 import sys
 import time
 from pathlib import Path
@@ -33,6 +34,7 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from hexbytes import HexBytes  # noqa: E402
 from pydantic import BaseModel, Field, field_validator  # noqa: E402
 
+from gateway.policy import PolicyRejected  # noqa: E402
 from gateway.relayer import (  # noqa: E402
     Relayer,
     RelayerNotReady,
@@ -69,6 +71,25 @@ class VoucherRequest(BaseModel):
     t0: float | None = Field(default=None, description="Pi: sensor event fires")
     t1: float | None = Field(default=None, description="Pi: voucher signed")
 
+    # --- v3 F2 ------------------------------------------------------------
+    profile: str | None = Field(
+        default=None, description="Service profile id the voucher was priced and hashed under."
+    )
+    service: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "Plaintext service fields (sessionId, cumulativeUnits, timestamp, ...). The "
+            "gateway recomputes serviceRef and checks amount and rate from them."
+        ),
+    )
+    hold: bool = Field(
+        default=False,
+        description=(
+            "Channel mode: verify and policy-check this voucher and keep it as the "
+            "channel's latest, but send no transaction. The final voucher goes with close."
+        ),
+    )
+
     close: bool = Field(
         default=False,
         description=(
@@ -95,7 +116,23 @@ class VoucherRequest(BaseModel):
 
 def create_app(relayer: Relayer | None = None) -> FastAPI:
     """Build the app. Pass a `Relayer` to override the environment in tests."""
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        """v3 F4: open the gateway->merchant TLS connection before any voucher, so no
+        voucher (in particular no session's first) pays the handshake."""
+        merchant = app.state.relayer.merchant
+        app.state.merchant_link = None
+        if merchant is not None:
+            try:
+                app.state.merchant_link = merchant.warm()
+                log.info("merchant link ready: %s", app.state.merchant_link)
+            except Exception as exc:  # noqa: BLE001 — reported in /health, not fatal at startup
+                app.state.merchant_link = {"tls": merchant.tls, "error": type(exc).__name__}
+                log.error("merchant link NOT ready (%s): %s", merchant.tls, type(exc).__name__)
+        yield
+
     app = FastAPI(
+        lifespan=lifespan,
         title="IoT L2 Micropayments - Gateway",
         version="0.1.0",
         summary="Accepts signed device vouchers and settles them on L2.",
@@ -151,6 +188,15 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
             content={"accepted": False, "submitted": False, "reason": reason},
         )
 
+    @app.exception_handler(PolicyRejected)
+    async def _policy(request: Request, exc: PolicyRejected) -> JSONResponse:
+        """v3 F2: signed but implausible. 422 with a machine-readable code; no tx."""
+        log.info("policy rejected voucher: %s", exc.reason)
+        return JSONResponse(
+            status_code=HTTP_UNPROCESSABLE,
+            content={"accepted": False, "submitted": False, "code": exc.code, "reason": exc.reason},
+        )
+
     @app.exception_handler(RelayerNotReady)
     async def _not_ready(request: Request, exc: RelayerNotReady) -> JSONResponse:
         """The gateway is misconfigured. Our problem, not the device's, so 503."""
@@ -182,6 +228,9 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
             t0=req.t0,
             t1=req.t1,
             t2=getattr(request.state, "t2", None),
+            service=req.service,
+            profile=req.profile,
+            hold=req.hold,
         )
         # Pairs with t2 to let the device estimate the clock offset between the
         # two machines (M2). Taken here, the last gateway-side instant that can
@@ -221,10 +270,14 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
             # Submission needs something to submit to; calldata-only mode does not.
             and (facts["contractDeployed"] or not facts["submit"])
         )
+        link = getattr(request.app.state, "merchant_link", None)
+        if link is not None and link.get("error"):
+            ready = False  # a gateway that cannot reach its merchant settles nothing
         return {
             "status": "ok" if ready else "degraded",
             "time": time.time(),
             **facts,
+            "merchantLink": link,  # v3 F4: {"tls": ..., "tlsMs": ..., "version": ...}
         }
 
     return app
@@ -263,6 +316,9 @@ def _register_pipelined_voucher(app: FastAPI) -> None:
             t0=req.t0,
             t1=req.t1,
             t2=getattr(request.state, "t2", None),
+            service=req.service,
+            profile=req.profile,
+            hold=req.hold,
         )
         result.t6 = time.time()
         if result.failure and result.failure != FAIL_REVERTED:
@@ -270,7 +326,27 @@ def _register_pipelined_voucher(app: FastAPI) -> None:
         return result
 
 
-app = create_app()
+def _misconfigured_app(error: Exception) -> FastAPI:
+    """v3: a gateway whose environment is invalid (e.g. no MERCHANT_URL) must not run
+    silently in a weaker mode. It answers every route, /health included, with 503
+    and the reason, so the runner's preflight refuses to start a session."""
+    bad = FastAPI(title="IoT L2 Micropayments - Gateway (misconfigured)")
+    reason = str(error)
+    log.error("gateway misconfigured: %s", reason)
+
+    @bad.api_route("/{path:path}", methods=["GET", "POST"])
+    async def _all(path: str) -> JSONResponse:
+        return JSONResponse(status_code=HTTP_UNAVAILABLE,
+                            content={"status": "misconfigured", "accepted": False, "submitted": False,
+                                     "reason": reason})
+
+    return bad
+
+
+try:
+    app = create_app()
+except ValueError as _exc:  # bad env: refuse loudly instead of falling back
+    app = _misconfigured_app(_exc)
 
 
 if __name__ == "__main__":

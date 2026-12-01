@@ -1,0 +1,53 @@
+=== 1. channel ===================================================
+  device           0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8
+  channel          0x1c3236aA47A7155cAbA7955d7c7d1136C9d41138
+  price            1,400,000,000,000 wei/kWh  (profile ev_charging_scaled)
+  per voucher      held at the gateway (v3)
+  deposit          20,000,000,000,000 wei
+  already paid     0 wei   (headroom 20,000,000,000,000 wei)
+  merchant         its own service, asked by the gateway (v3 F3)
+
+=== 2. accumulate 200 ticks off-chain ==========================
+  session          66c0c83fc80f47cbaf9a65a3df5c94cf
+  pacing           realtime, ~6.7 min
+    tick    1  nonce    1      38,745,000,000 wei  (0.0277 kWh)
+    tick   50  nonce   50   2,026,567,200,000 wei  (1.4475 kWh)
+    tick  100  nonce  100   4,055,249,800,000 wei  (2.8966 kWh)
+    tick  150  nonce  150   6,086,357,200,000 wei  (4.3474 kWh)
+    tick  200  nonce  200   8,118,268,200,000 wei  (5.7988 kWh)
+
+--- off-chain accumulation (Pi) ----------------------------------
+  ticks signed            200
+  total signing time        2731.1 ms
+  mean per tick               13.7 ms
+  median per tick             13.6 ms
+  slowest tick                14.7 ms
+  on-chain transactions   0
+  final voucher           nonce 200, 8,118,268,200,000 wei cumulative
+  hold round trip  mean 49.31 ms, median 48.50 ms, max 94.04 ms over 200 vouchers (device clock)
+  wall time for accumulation 414.67 s
+
+=== 3. one on-chain transaction: close() =========================
+  signed receipt   verified  (held vouchers unconfirmed: 0)
+  tx               0x6965fd3fb9bfdb663807d76b93ddac9347ae7b7fb0bc959e9bce5e7d7d666cba
+  block            66071453
+  nonce settled    200
+  cumulativeAmount 8,118,268,200,000 wei
+
+--- on-chain cost ------------------------------------------------
+  close() gasUsed         127,563
+  l1Fee                   637,235,148,889 wei
+  total fee               1,402,613,148,889 wei
+
+--- amortisation over 200 micropayments -------------------------
+  baseline, per-tick settle()            75,029 gas/tick
+  channel, close() / 200                  637.8 gas/tick
+  reduction                               117.6x  (2.07 orders of magnitude)
+
+  fee per micropayment             7,013,065,744.4 wei
+
+--- channel after -----------------------------------------------
+  paid             8,118,268,200,000 wei
+  nonce            200
+  closed           True
+  refunded to funder 11,881,731,800,000 wei

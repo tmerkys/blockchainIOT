@@ -1,0 +1,81 @@
+mode,size_pct,position,position_n,rep,meter_units,claimed_units,overclaim_units,outcome,layer,reason,rtt_ms,profile,utc
+local,0.5,early,3,0,83742,84160,418,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:42+00:00
+local,0.5,early,3,1,83149,83564,415,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:42+00:00
+local,0.5,early,3,2,83835,84254,419,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:43+00:00
+local,0.5,early,3,3,83236,83652,416,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:43+00:00
+local,0.5,early,3,4,83234,83650,416,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:43+00:00
+local,0.5,late,50,0,1395205,1402181,6976,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:43+00:00
+local,0.5,late,50,1,1385332,1392258,6926,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:44+00:00
+local,0.5,late,50,2,1396757,1403740,6983,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:45+00:00
+local,0.5,late,50,3,1386773,1393706,6933,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:46+00:00
+local,0.5,late,50,4,1386746,1393679,6933,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:47+00:00
+local,1.0,early,3,0,83742,84579,837,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:47+00:00
+local,1.0,early,3,1,83149,83980,831,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:47+00:00
+local,1.0,early,3,2,83835,84673,838,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:47+00:00
+local,1.0,early,3,3,83236,84068,832,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:47+00:00
+local,1.0,early,3,4,83234,84066,832,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:47+00:00
+local,1.0,late,50,0,1395205,1409157,13952,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:48+00:00
+local,1.0,late,50,1,1385332,1399185,13853,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:49+00:00
+local,1.0,late,50,2,1396757,1410724,13967,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:50+00:00
+local,1.0,late,50,3,1386773,1400640,13867,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:51+00:00
+local,1.0,late,50,4,1386746,1400613,13867,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:52+00:00
+local,2.0,early,3,0,83742,85416,1674,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:52+00:00
+local,2.0,early,3,1,83149,84811,1662,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:52+00:00
+local,2.0,early,3,2,83835,85511,1676,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:52+00:00
+local,2.0,early,3,3,83236,84900,1664,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:52+00:00
+local,2.0,early,3,4,83234,84898,1664,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:52+00:00
+local,2.0,late,50,0,1395205,1423109,27904,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1423109 mWh vs merchant 1395201 mWh: differs by +27908, allowed ±19011 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:53+00:00
+local,2.0,late,50,1,1385332,1413038,27706,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1413038 mWh vs merchant 1385328 mWh: differs by +27710, allowed ±18903 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:54+00:00
+local,2.0,late,50,2,1396757,1424692,27935,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1424692 mWh vs merchant 1396753 mWh: differs by +27939, allowed ±19028 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:55+00:00
+local,2.0,late,50,3,1386773,1414508,27735,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1414508 mWh vs merchant 1386769 mWh: differs by +27739, allowed ±18919 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:55+00:00
+local,2.0,late,50,4,1386746,1414480,27734,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1414480 mWh vs merchant 1386742 mWh: differs by +27738, allowed ±18918 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:56+00:00
+local,5.0,early,3,0,83742,87929,4187,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:56+00:00
+local,5.0,early,3,1,83149,87306,4157,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:56+00:00
+local,5.0,early,3,2,83835,88026,4191,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:57+00:00
+local,5.0,early,3,3,83236,87397,4161,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:57+00:00
+local,5.0,early,3,4,83234,87395,4161,accepted,none,,,ev_charging_scaled,2026-12-01T14:17:57+00:00
+local,5.0,late,50,0,1395205,1464965,69760,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1464965 mWh vs merchant 1395201 mWh: differs by +69764, allowed ±19011 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:58+00:00
+local,5.0,late,50,1,1385332,1454598,69266,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1454598 mWh vs merchant 1385328 mWh: differs by +69270, allowed ±18903 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:59+00:00
+local,5.0,late,50,2,1396757,1466594,69837,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1466594 mWh vs merchant 1396753 mWh: differs by +69841, allowed ±19028 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:17:59+00:00
+local,5.0,late,50,3,1386773,1456111,69338,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1456111 mWh vs merchant 1386769 mWh: differs by +69342, allowed ±18919 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:00+00:00
+local,5.0,late,50,4,1386746,1456083,69337,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 1456083 mWh vs merchant 1386742 mWh: differs by +69341, allowed ±18918 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:01+00:00
+local,8.0,early,3,0,83742,90441,6699,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 90441 mWh vs merchant 83769 mWh: differs by +6672, allowed ±4586 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:01+00:00
+local,8.0,early,3,1,83149,89800,6651,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 89800 mWh vs merchant 83176 mWh: differs by +6624, allowed ±4579 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:01+00:00
+local,8.0,early,3,2,83835,90541,6706,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 90541 mWh vs merchant 83862 mWh: differs by +6679, allowed ±4587 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:01+00:00
+local,8.0,early,3,3,83236,89894,6658,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 89894 mWh vs merchant 83263 mWh: differs by +6631, allowed ±4580 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:01+00:00
+local,8.0,early,3,4,83234,89892,6658,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 89892 mWh vs merchant 83261 mWh: differs by +6631, allowed ±4580 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:01+00:00
+local,8.0,late,50,0,1395205,1506821,111616,implausible_rate,gateway,"implausible_rate: voucher bills 139601 mWh but the channel has 113061 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:02+00:00
+local,8.0,late,50,1,1385332,1496158,110826,implausible_rate,gateway,"implausible_rate: voucher bills 138613 mWh but the channel has 122736 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:03+00:00
+local,8.0,late,50,2,1396757,1508497,111740,implausible_rate,gateway,"implausible_rate: voucher bills 139756 mWh but the channel has 111540 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:04+00:00
+local,8.0,late,50,3,1386773,1497714,110941,implausible_rate,gateway,"implausible_rate: voucher bills 138757 mWh but the channel has 121324 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:05+00:00
+local,8.0,late,50,4,1386746,1497685,110939,implausible_rate,gateway,"implausible_rate: voucher bills 138754 mWh but the channel has 121350 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:06+00:00
+local,15.0,early,3,0,83742,96303,12561,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 96303 mWh vs merchant 83769 mWh: differs by +12534, allowed ±4586 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:06+00:00
+local,15.0,early,3,1,83149,95621,12472,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 95621 mWh vs merchant 83176 mWh: differs by +12445, allowed ±4579 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:06+00:00
+local,15.0,early,3,2,83835,96410,12575,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 96410 mWh vs merchant 83862 mWh: differs by +12548, allowed ±4587 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:06+00:00
+local,15.0,early,3,3,83236,95721,12485,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 95721 mWh vs merchant 83263 mWh: differs by +12458, allowed ±4580 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:06+00:00
+local,15.0,early,3,4,83234,95719,12485,meter_mismatch,merchant,"meter_mismatch: meter_mismatch: channel total: device 95719 mWh vs merchant 83261 mWh: differs by +12458, allowed ±4580 (1.10% + 3664)",,ev_charging_scaled,2026-12-01T14:18:06+00:00
+local,15.0,late,50,0,1395205,1604485,209280,implausible_rate,gateway,"implausible_rate: voucher bills 237265 mWh but the channel has 113061 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:07+00:00
+local,15.0,late,50,1,1385332,1593131,207799,implausible_rate,gateway,"implausible_rate: voucher bills 235586 mWh but the channel has 122736 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:08+00:00
+local,15.0,late,50,2,1396757,1606270,209513,implausible_rate,gateway,"implausible_rate: voucher bills 237529 mWh but the channel has 111540 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:09+00:00
+local,15.0,late,50,3,1386773,1594788,208015,implausible_rate,gateway,"implausible_rate: voucher bills 235831 mWh but the channel has 121324 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:09+00:00
+local,15.0,late,50,4,1386746,1594757,208011,implausible_rate,gateway,"implausible_rate: voucher bills 235826 mWh but the channel has 121350 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:10+00:00
+local,30.0,early,3,0,83742,108864,25122,implausible_rate,gateway,"implausible_rate: voucher bills 53024 mWh but the channel has 46754 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:10+00:00
+local,30.0,early,3,1,83149,108093,24944,implausible_rate,gateway,"implausible_rate: voucher bills 52648 mWh but the channel has 47149 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:10+00:00
+local,30.0,early,3,2,83835,108985,25150,implausible_rate,gateway,"implausible_rate: voucher bills 53083 mWh but the channel has 46692 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:10+00:00
+local,30.0,early,3,3,83236,108206,24970,implausible_rate,gateway,"implausible_rate: voucher bills 52703 mWh but the channel has 47091 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:11+00:00
+local,30.0,early,3,4,83234,108204,24970,implausible_rate,gateway,"implausible_rate: voucher bills 52702 mWh but the channel has 47092 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:11+00:00
+local,30.0,late,50,0,1395205,1813766,418561,implausible_rate,gateway,"implausible_rate: voucher bills 446546 mWh but the channel has 113061 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:11+00:00
+local,30.0,late,50,1,1385332,1800931,415599,implausible_rate,gateway,"implausible_rate: voucher bills 443386 mWh but the channel has 122736 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:12+00:00
+local,30.0,late,50,2,1396757,1815784,419027,implausible_rate,gateway,"implausible_rate: voucher bills 447043 mWh but the channel has 111540 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:13+00:00
+local,30.0,late,50,3,1386773,1802804,416031,implausible_rate,gateway,"implausible_rate: voucher bills 443847 mWh but the channel has 121324 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:14+00:00
+local,30.0,late,50,4,1386746,1802769,416023,implausible_rate,gateway,"implausible_rate: voucher bills 443838 mWh but the channel has 121350 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:15+00:00
+local,100.0,early,3,0,83742,167484,83742,implausible_rate,gateway,"implausible_rate: voucher bills 111644 mWh but the channel has 46754 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:15+00:00
+local,100.0,early,3,1,83149,166298,83149,implausible_rate,gateway,"implausible_rate: voucher bills 110853 mWh but the channel has 47149 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:15+00:00
+local,100.0,early,3,2,83835,167670,83835,implausible_rate,gateway,"implausible_rate: voucher bills 111768 mWh but the channel has 46692 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:15+00:00
+local,100.0,early,3,3,83236,166472,83236,implausible_rate,gateway,"implausible_rate: voucher bills 110969 mWh but the channel has 47091 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:15+00:00
+local,100.0,early,3,4,83234,166468,83234,implausible_rate,gateway,"implausible_rate: voucher bills 110966 mWh but the channel has 47092 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 4.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:15+00:00
+local,100.0,late,50,0,1395205,2790410,1395205,implausible_rate,gateway,"implausible_rate: voucher bills 1423190 mWh but the channel has 113061 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:16+00:00
+local,100.0,late,50,1,1385332,2770664,1385332,implausible_rate,gateway,"implausible_rate: voucher bills 1413119 mWh but the channel has 122736 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:17+00:00
+local,100.0,late,50,2,1396757,2793514,1396757,implausible_rate,gateway,"implausible_rate: voucher bills 1424773 mWh but the channel has 111540 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:18+00:00
+local,100.0,late,50,3,1386773,2773546,1386773,implausible_rate,gateway,"implausible_rate: voucher bills 1414589 mWh but the channel has 121324 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:18+00:00
+local,100.0,late,50,4,1386746,2773492,1386746,implausible_rate,gateway,"implausible_rate: voucher bills 1414561 mWh but the channel has 121350 mWh of allowance (max 14656.2 mWh/s, burst cap 30 s, 98.000 s since first seen)",,ev_charging_scaled,2026-12-01T14:18:19+00:00

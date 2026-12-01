@@ -50,9 +50,8 @@ for _path in (_HERE, _HERE.parent / "shared"):
 from eth_account import Account  # noqa: E402
 from eth_account.messages import encode_typed_data  # noqa: E402
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
-from transport.http_client import DeviceMarks, GatewayError, HttpTransport  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
+from transport.http_client import transport_from_env, DeviceMarks, GatewayError, HttpTransport  # noqa: E402
 from voucher import Voucher  # noqa: E402
 
 ENV_FILE = _HERE.parent / ".env"
@@ -81,29 +80,15 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
     # Real environment variables win, so a run can be overridden without an edit.
     for key, value in values.items():
         os.environ.setdefault(key, value)
-    return values
+    # ...in the returned dict too (smoke test v3-S3 finding): callers read GATEWAY_URL,
+    # DEVICE_TLS_*, GATEWAY_ADDRESS from this dict, so returning the file's values made an
+    # environment override of those silently ignored.
+    # The whole environment view: file values were put into os.environ above without
+    # overwriting, so this is "file, with real environment variables winning" — including
+    # keys that exist ONLY in the environment (e.g. VERIFY_RECEIPTS, GATEWAY_PLAIN_HTTP from
+    # an overlay), which a file-keys-only dict silently dropped (docs/ai_errors.md #22).
+    return dict(os.environ)
 
-
-def merchant_countersigner(key: str, chain_id: int, verifying_contract: str):
-    """The charging station operator's third signature.
-
-    Collected on the device side because the two parties are physically
-    together — the car is plugged into the station — so the countersignature
-    rides along with the voucher rather than costing a second round trip. It
-    is a stand-in for `merchant/signer.py` as its own process, and the key it
-    uses is an anvil dev key, unlike the device key beside it.
-    """
-    merchant = Account.from_key(key)
-
-    def countersign(voucher: Voucher) -> str:
-        signable = encode_typed_data(
-            full_message=voucher.to_typed_data(
-                chain_id=chain_id, verifying_contract=verifying_contract
-            )
-        )
-        return "0x" + Account.sign_message(signable, merchant.key).signature.hex()
-
-    return countersign, merchant.address
 
 
 def ms(ns: int | None) -> str:
@@ -205,9 +190,6 @@ def main(argv: list[str] | None = None) -> int:
     gateway_url = env.get("GATEWAY_URL")
     if not gateway_url:
         raise SystemExit(f"{ENV_FILE} is missing GATEWAY_URL (e.g. http://192.168.32.54:8000)")
-    merchant_key = env.get("MERCHANT_PRIVATE_KEY")
-    if not merchant_key:
-        raise SystemExit(f"{ENV_FILE} is missing MERCHANT_PRIVATE_KEY; settle() is 3-of-3")
 
     config = AgentConfig.from_env()
     # The key is only ever read here, from the keystore this Pi generated.
@@ -219,13 +201,11 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  channel          {config.channel}")
     print(f"  verifyingContract {config.verifying_contract}  chainId {config.chain_id}")
 
-    countersign, merchant_address = merchant_countersigner(
-        merchant_key, config.chain_id, config.verifying_contract
-    )
-    print(f"  merchant         {merchant_address} (countersigned on-device)")
+    print("  merchant         countersigns at its own service, asked by the gateway (v3 F3)")
 
     print("\n=== 2. gateway ===================================================")
-    transport = HttpTransport(gateway_url, countersign=countersign)
+    transport = transport_from_env(env)  # v3 F4: TLS unless ALLOW_PLAINTEXT_HTTP=1
+    print(f"  tls              {transport.tls}  {transport.tls_handshake or ''}")
     try:
         health = transport.health()
     except GatewayError as exc:
@@ -253,6 +233,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(
             f"  channel's device is {state['device']}, this Pi is {account.address}"
         )
+    from receipt import check_pinned_against_channel, pinned_gateway, verify_receipt
+
+    pinned = pinned_gateway(env)  # v3 F5: the gateway address the device trusts
+    check_pinned_against_channel(pinned, state)
     print(
         f"  channel state    paid {int(state['paid']):,} wei, nonce {state['nonce']}, "
         f"deposit {int(state['deposit']):,} wei"
@@ -263,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     # Resume from what the chain has already settled, so this voucher is
     # monotonic even though the meter session restarts at zero.
     agent.resume_from(paid=int(state["paid"]), nonce=int(state["nonce"]))
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
     session = meter.start_session(args.session)
 
     event = meter.tick()
@@ -286,10 +270,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n  accepted but not submitted: {result.get('reason')}")
         return 1
 
+    rc = verify_receipt(result, signed.voucher, gateway=pinned, chain_id=config.chain_id,
+                        verifying_contract=config.verifying_contract)
     print("\n=== 4. results ===================================================")
     assert transport.last_marks is not None  # send() returned, so it stamped
     report(result, signed, transport.last_marks)
-    return 0
+    print(f"  signed receipt   {rc.status} ({rc.ms:.3f} ms){'  ' + rc.reason if rc.reason else ''}")
+    return 0 if rc.ok else 2  # v3 F5: unconfirmed tick
 
 
 if __name__ == "__main__":

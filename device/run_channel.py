@@ -31,6 +31,7 @@ true on chain, and the honest claim is that the cost moved off it.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import statistics
 import sys
@@ -43,10 +44,9 @@ for _path in (_HERE, _HERE.parent / "shared"):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from agent import AgentConfig, DeviceAgent, load_account  # noqa: E402
-from run_tick import load_env, merchant_countersigner, ms  # noqa: E402
-from sensor import KwhMeter  # noqa: E402
-from transport.http_client import GatewayError, HttpTransport  # noqa: E402
+from agent import AgentConfig, DeviceAgent, load_account, meter_for  # noqa: E402
+from run_tick import load_env, ms  # noqa: E402
+from transport.http_client import transport_from_env, GatewayError, HttpTransport  # noqa: E402
 
 PER_TICK_SETTLE_GAS = 75_029
 """Steady-state `settle()` cost measured on Base Sepolia at M3 (docs/measurements.md).
@@ -128,6 +128,13 @@ def main(argv: list[str] | None = None) -> int:
         help="pace ticks at --tick-seconds of wall time (200 x 2 s = ~7 min)",
     )
     parser.add_argument(
+        "--no-hold",
+        action="store_true",
+        help="v2 behaviour: keep the vouchers on the device and send only the last one. "
+        "Default (v3 F2-C): send every voucher on the gateway's hold path, where it is "
+        "verified and policy-checked without a transaction.",
+    )
+    parser.add_argument(
         "--settle-only",
         action="store_true",
         help="submit settle() instead of close(), leaving the channel open",
@@ -140,25 +147,50 @@ def main(argv: list[str] | None = None) -> int:
         "full-lifecycle amortisation. The device cannot read it: that receipt "
         "predates the channel and the Pi has no RPC.",
     )
+    parser.add_argument("--csv", default=None,
+                        help="v3 E3: write one row per voucher (and one for the closing tx) to this CSV")
+    parser.add_argument("--tag", default="", help="free-text label copied into every CSV row")
     args = parser.parse_args(argv)
 
     env = load_env()
     gateway_url = env.get("GATEWAY_URL")
-    merchant_key = env.get("MERCHANT_PRIVATE_KEY")
-    if not gateway_url or not merchant_key:
-        raise SystemExit("device .env needs GATEWAY_URL and MERCHANT_PRIVATE_KEY")
+    if not gateway_url:
+        raise SystemExit("device .env needs GATEWAY_URL")
 
     config = AgentConfig.from_env()
     account = load_account()
-    countersign, merchant_address = merchant_countersigner(
-        merchant_key, config.chain_id, config.verifying_contract
-    )
-    transport = HttpTransport(gateway_url, countersign=countersign)
+    transport = transport_from_env(env)  # v3 F4: TLS; v3 F3: the merchant service countersigns
+
+    # --- v3 E3: one CSV row per voucher ----------------------------------------------
+    e3_fields = ["tag", "kind", "nonce", "cumulativeUnits", "cumulativeAmount", "t0_wall", "signing_ms",
+                 "rtt_ms", "merchant_ms", "merchant_tls", "tls", "receipt", "t_receipt_verify_ms",
+                 "receipt_sign_ms", "reject_code", "txHash", "gasUsed", "l1Fee", "profile", "channel"]
+    e3_file = open(args.csv, "x", newline="", encoding="utf-8") if args.csv else None
+    e3_writer = csv.DictWriter(e3_file, fieldnames=e3_fields) if e3_file else None
+    if e3_writer:
+        e3_writer.writeheader()
+
+    def e3_row(signed: Any, payload: dict[str, Any], tr: Any, rc: Any, kind: str) -> None:
+        if e3_writer is None:
+            return
+        e3_writer.writerow({
+            "tag": args.tag, "kind": kind, "nonce": signed.voucher.nonce,
+            "cumulativeUnits": signed.event.cumulative_mwh, "cumulativeAmount": signed.voucher.cumulativeAmount,
+            "t0_wall": signed.event.t0_ns / 1e9, "signing_ms": round(signed.signing_ns / 1e6, 3),
+            "rtt_ms": round(tr.last_rtt_ns / 1e6, 3) if tr.last_rtt_ns is not None else None,
+            "merchant_ms": payload.get("merchantMs"), "merchant_tls": payload.get("merchantTls"), "tls": tr.tls,
+            "receipt": rc.status if rc else None, "t_receipt_verify_ms": rc.ms if rc else None,
+            "receipt_sign_ms": payload.get("receiptSignMs"), "reject_code": payload.get("code"),
+            "txHash": payload.get("txHash"), "gasUsed": payload.get("gasUsed"), "l1Fee": payload.get("l1Fee"),
+            "profile": config.profile_id, "channel": config.channel,
+        })
+        e3_file.flush()
 
     print("=== 1. channel ===================================================")
     print(f"  device           {account.address}")
     print(f"  channel          {config.channel}")
-    print(f"  price            {config.price_wei_per_kwh:,} wei/kWh")
+    print(f"  price            {config.price_wei_per_kwh:,} wei/kWh  (profile {config.profile_id})")
+    print(f"  per voucher      {'held at the gateway (v3)' if not args.no_hold else 'kept on the device (v2)'}")
 
     health = transport.health()
     if health.get("status") != "ok":
@@ -171,23 +203,29 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"  channel {config.channel} is already closed — open a new one")
     if state["device"] != account.address:
         raise SystemExit(f"  channel device is {state['device']}, this Pi is {account.address}")
+    from receipt import check_pinned_against_channel, pinned_gateway, verify_receipt
+
+    pinned = pinned_gateway(env)  # v3 F5
+    check_pinned_against_channel(pinned, state)
+    unconfirmed: list[int] = []
 
     deposit, paid = int(state["deposit"]), int(state["paid"])
     print(f"  deposit          {deposit:,} wei")
     print(f"  already paid     {paid:,} wei   (headroom {deposit - paid:,} wei)")
-    print(f"  merchant         {merchant_address}")
+    print("  merchant         its own service, asked by the gateway (v3 F3)")
 
     agent = DeviceAgent(account=account, config=config, transport=transport)
     agent.resume_from(paid=paid, nonce=int(state["nonce"]))
 
     print(f"\n=== 2. accumulate {args.ticks} ticks off-chain ==========================")
-    meter = KwhMeter(power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
+    meter = meter_for(config, power_kw=args.power_kw, tick_seconds=args.tick_seconds, seed=args.seed)
     session = meter.start_session()
     print(f"  session          {session}")
     if args.realtime:
         print(f"  pacing           realtime, ~{args.ticks * args.tick_seconds / 60:.1f} min")
 
     signing_ns: list[int] = []
+    hold_rtt_ns: list[int] = []
     final = None
     started = time.monotonic()
     for event in meter.stream(args.ticks, realtime=args.realtime):
@@ -196,6 +234,25 @@ def main(argv: list[str] | None = None) -> int:
         # anywhere and never touch the chain.
         final = agent.handle_event(event)
         signing_ns.append(final.signing_ns)
+        if not args.no_hold:
+            # Every voucher but the last goes on the hold path; the last one is
+            # submitted with close below (the gateway treats it as a resubmission
+            # if it already holds it).
+            try:
+                held = transport.send(final, hold=True)
+                rc = verify_receipt(held, final.voucher, gateway=pinned, chain_id=config.chain_id,
+                                    verifying_contract=config.verifying_contract)
+                if not rc.ok:
+                    unconfirmed.append(final.voucher.nonce)
+                e3_row(final, held, transport, rc, "held")
+            except GatewayError as exc:
+                e3_row(final, exc.body if isinstance(exc.body, dict) else {}, transport, None, "refused")
+                print(f"\n  GATEWAY REFUSED voucher nonce {final.voucher.nonce}: {exc}")
+                if exc.body:
+                    print(f"  body: {json.dumps(exc.body, indent=2)}")
+                return 1
+            if transport.last_rtt_ns is not None:
+                hold_rtt_ns.append(transport.last_rtt_ns)
         if final.voucher.nonce % 50 == 0 or final.voucher.nonce == 1:
             print(f"    tick {len(signing_ns):>4}  nonce {final.voucher.nonce:>4}  "
                   f"{final.voucher.cumulativeAmount:>18,} wei  "
@@ -214,6 +271,10 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     report_accumulation(signing_ns, final, args.ticks)
+    if hold_rtt_ns:
+        ms = [n / 1e6 for n in hold_rtt_ns]
+        print(f"  hold round trip  mean {statistics.mean(ms):.2f} ms, median {statistics.median(ms):.2f} ms, "
+              f"max {max(ms):.2f} ms over {len(ms)} vouchers (device clock)")
     print(f"  wall time for accumulation {elapsed:.2f} s")
 
     action = "settle()" if args.settle_only else "close()"
@@ -230,6 +291,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n  accepted but not submitted: {result.get('reason')}")
         return 1
 
+    rc = verify_receipt(result, final.voucher, gateway=pinned, chain_id=config.chain_id,
+                        verifying_contract=config.verifying_contract)
+    e3_row(final, result, transport, rc, "closed" if not args.settle_only else "settled")
+    print(f"  signed receipt   {rc.status}  (held vouchers unconfirmed: {len(unconfirmed)})")
     print(f"  tx               {result.get('txHash')}")
     print(f"  block            {result.get('blockNumber')}")
     print(f"  nonce settled    {result.get('nonce')}")
