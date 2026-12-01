@@ -239,6 +239,9 @@ class RelayerConfig:
     merchant_tls_ca: str | None = None
     gateway_client_cert: str | None = None
     gateway_client_key: str | None = None
+    receipts: bool = True
+    """v3 F5: sign a SettlementReceipt for held/settled vouchers. Env GATEWAY_RECEIPTS=0 turns it
+    off — the E2 ablation switch, so V1/V2 contain no receipt signing (V3 = on)."""
     merchant_plain_http: bool = False
     """Explicit legacy flag (env GATEWAY_MERCHANT_PLAIN_HTTP=1); without it an http://
     MERCHANT_URL is refused. No silent fallback."""
@@ -318,6 +321,7 @@ class RelayerConfig:
             gateway_client_cert=env.get("GATEWAY_CLIENT_CERT", "").strip() or _cert("gateway-client.pem"),
             gateway_client_key=env.get("GATEWAY_CLIENT_KEY", "").strip() or _cert("gateway-client.key"),
             merchant_plain_http=boolean("GATEWAY_MERCHANT_PLAIN_HTTP", False),
+            receipts=boolean("GATEWAY_RECEIPTS", True),
             service_profile=env.get("GATEWAY_SERVICE_PROFILE", "").strip() or defaults.service_profile,
         )
 
@@ -498,6 +502,8 @@ class Relayer:
         """v3 F5: sign what the gateway asserts — this voucher was held (txHash 0) or this
         transaction settled it. Nothing is signed for a revert, a failure or calldata-only
         mode: the device then records the tick as unconfirmed."""
+        if not self.config.receipts:
+            return result  # E2 ablation: no signing at all (receiptSignMs stays None)
         settled = bool(result.submitted) and not result.reason and not getattr(result, "failure", None)
         if self._account is None or not result.accepted or not (result.held or settled):
             return result

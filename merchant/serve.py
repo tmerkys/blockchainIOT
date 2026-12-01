@@ -11,6 +11,9 @@ on top of the IP allowlist from F3. TLS material, from the merchant env file:
     MERCHANT_MTLS       default 1; 0 = TLS without client certificates
     MERCHANT_PLAIN_HTTP 1 = legacy plain HTTP (explicit; no fallback otherwise)
     MERCHANT_HOST / MERCHANT_PORT   default 0.0.0.0 / 8100
+    MERCHANT_PLAIN_PORT  E2 ablation only (variant V1): ALSO serve plain HTTP on this port,
+                         from the same process and merchant state, still behind the IP
+                         allowlist. Unset in every non-ablation deployment.
 """
 
 from __future__ import annotations
@@ -46,6 +49,21 @@ def main() -> None:
         print("WARNING: merchant service on PLAIN HTTP (MERCHANT_PLAIN_HTTP=1, legacy)")
         serve_plain(app, host, port)
         return
+    plain_port = (env.get("MERCHANT_PLAIN_PORT") or "").strip()
+    if plain_port:
+        # E2 V1 needs a plain-HTTP merchant link while V2/V3 use mTLS, with no restarts in
+        # between: a second listener in a thread (uvicorn installs signal handlers only in the
+        # main thread, so SIGTERM still stops the TLS server and with it the process).
+        import threading
+
+        import uvicorn
+
+        from shared.tls import KEEP_ALIVE_S
+
+        plain = uvicorn.Server(uvicorn.Config(app, host=host, port=int(plain_port), log_level="info",
+                                              timeout_keep_alive=KEEP_ALIVE_S))
+        threading.Thread(target=plain.run, name="plain-http", daemon=True).start()
+        print(f"WARNING: also serving PLAIN HTTP on :{plain_port} (E2 ablation, MERCHANT_PLAIN_PORT)")
     serve_tls(
         app, host, port,
         cert=env.get("MERCHANT_TLS_CERT") or TLS_DIR / "merchant.pem",

@@ -278,6 +278,80 @@ def gateway(n: int) -> pd.DataFrame:
     return df
 
 
+def gateway_v3(n: int) -> pd.DataFrame:
+    """v3 E5: per-voucher gateway work by component, one core, no chain, no network.
+
+    Vouchers come from the real device meter on a simulated clock (2 s ticks), so the
+    F2 policy sees an honest, plausible stream. Components (ms per voucher):
+      base        v2 path: verify device + verify merchant + co-sign + encode settle()
+      policy      F2: service fields, serviceRef, amount, token bucket (admit + commit)
+      receipt     F5: sign the SettlementReceipt
+      merchant    F3 merchant-side countersign CPU (in-process; runs on the Pi in deployment,
+                  and its network round trip is E2's merchant_ms) — reported, not in gateway_v3
+      gateway_v3  base + policy + receipt (the gateway's own work in v3)
+    """
+    sys.path.insert(0, str(REPO_ROOT / "device"))
+    sys.path.insert(0, str(REPO_ROOT / "shared"))
+    from agent import AgentConfig, DeviceAgent, LoggingTransport, meter_for
+    from gateway.policy import ServicePolicy
+    from merchant.service import CountersignRequest, Merchant, MerchantConfig
+    from shared.profiles import get_profile
+    from shared.voucher import sign_receipt
+
+    print(f"\n== 2b. gateway v3: per-voucher work by component on this machine, N = {n}")
+    prof = get_profile("ev_charging_scaled")
+    device, gw, mkey = (Account.from_key(secrets.token_bytes(32)) for _ in range(3))
+    contract = "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8"  # v3 Base Sepolia contract; encoding only
+    clock = {"t": 1_800_000_000.0}
+    merchant = Merchant(MerchantConfig(private_key=mkey.key.hex(), payout=Account.from_key(secrets.token_bytes(32)).address,
+                                       chain_id=84532, verifying_contract=contract, profile_id=prof.id,
+                                       allowed=["127.0.0.1"], gain_seed=1), clock=lambda: clock["t"])
+    relayer = Relayer(RelayerConfig(chain_id=84532, payment_channel=contract, gateway_private_key=gw.key.hex(),
+                                    device_address=device.address, merchant_address=merchant.address, submit=False),
+                      w3=Web3())
+    policy = ServicePolicy(prof, paid_of=lambda ch: 0)
+    channel = to_checksum_address("0x" + secrets.token_hex(20))
+    config = AgentConfig(channel=channel, verifying_contract=contract, chain_id=84532, profile=prof)
+    agent = DeviceAgent(account=device, config=config, transport=LoggingTransport(stream=None))
+    meter = meter_for(config, power_kw=prof.simulator.power_kw, tick_seconds=prof.simulator.tick_seconds, seed=1)
+    meter.time_fn = lambda: clock["t"]
+    meter.start_session("e5")
+    rows = []
+    for i in range(n + 50):
+        clock["t"] += prof.simulator.tick_seconds
+        signed = agent.handle_event(meter.tick())  # device work: not timed
+        v = signed.voucher
+        fields = {"sessionId": signed.event.session_id, "cumulativeUnits": signed.event.cumulative_mwh,
+                  "timestamp": signed.event.timestamp}
+        sd = signed.signature
+        req = CountersignRequest(voucher={"channel": v.channel, "nonce": v.nonce, "cumulativeAmount": v.cumulativeAmount,
+                                          "serviceRef": "0x" + bytes(v.serviceRef).hex(), "deadline": v.deadline},
+                                 profile=prof.id, service=fields, t0=clock["t"])
+        t = time.perf_counter_ns
+        a = t(); relayer.verify_device(v, sd)
+        b = t(); adm = policy.admit(v, fields, prof.id, clock["t"], commit=False); policy.commit(adm)
+        c = t(); sm = bytes.fromhex(merchant.countersign(req)["sigMerchant"][2:])
+        d = t(); relayer.verify_merchant(v, sm)
+        e = t(); sg = relayer.sign(v)
+        f = t(); relayer.build_settle_tx(v, sd, sg, sm)
+        g = t(); sign_receipt(gw, channel=v.channel, nonce=v.nonce, cumulative_amount=v.cumulativeAmount,
+                              tx_hash=None, chain_id=84532, verifying_contract=contract)
+        h = t()
+        if i >= 50:  # warm-up excluded
+            rows.append({"verify_device_ms": (b - a) / 1e6, "policy_ms": (c - b) / 1e6, "merchant_ms": (d - c) / 1e6,
+                         "verify_merchant_ms": (e - d) / 1e6, "cosign_ms": (f - e) / 1e6,
+                         "encode_ms": (g - f) / 1e6, "receipt_ms": (h - g) / 1e6})
+    df = pd.DataFrame(rows)
+    df["base_ms"] = df[["verify_device_ms", "verify_merchant_ms", "cosign_ms", "encode_ms"]].sum(axis=1)
+    df["gateway_v3_ms"] = df["base_ms"] + df["policy_ms"] + df["receipt_ms"]
+    for col in df:
+        x = df[col].tolist()
+        print(f"  {col:20} {statistics.mean(x):8.3f} ± {ci95(x):.3f} ms   median {statistics.median(x):.3f}")
+    for col in ("base_ms", "gateway_v3_ms"):
+        print(f"  vouchers/s, one core, {col[:-3]}: {1000 / df[col].mean():,.0f}")
+    return df
+
+
 # --- 3. burst ----------------------------------------------------------------------
 
 
@@ -318,7 +392,7 @@ def burst() -> dict[str, Any] | None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="H2 throughput: 3-of-3 vs single-signature.")
-    parser.add_argument("--part", choices=["all", "onchain", "gateway", "burst"], default="all")
+    parser.add_argument("--part", choices=["all", "onchain", "gateway", "gateway_v3", "burst"], default="all")
     parser.add_argument("--n", type=int, default=1000, help="vouchers for the gateway benchmark")
     args = parser.parse_args(argv)
 
@@ -340,6 +414,20 @@ def main(argv: list[str] | None = None) -> int:
         summ.to_csv(OUT_DIR / "throughput_gateway.csv", index_label="step", float_format="%.4f")
         meta["gateway"] = {"n": len(df), "machine": "gateway laptop (Windows), one core, perf_counter_ns",
                            "vouchers_per_s": {p: 1000 / df[f"path_{p}_ms"].mean() for p in ("3of3", "1of1")}}
+    if args.part == "gateway_v3":  # v3 E5; separate files, the v2 outputs stay untouched
+        df = gateway_v3(args.n)
+        summ = df.agg(["mean", "median", "std"]).T
+        summ["ci95"] = [ci95(df[c].tolist()) for c in summ.index]
+        summ["n"] = len(df)
+        summ.to_csv(OUT_DIR / "throughput_gateway_v3.csv", index_label="step", float_format="%.4f")
+        v3_meta = {"taken_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "n": len(df),
+                   "machine": "gateway laptop (Windows), one core, perf_counter_ns",
+                   "ms_per_voucher": {c: float(df[c].mean()) for c in df},
+                   "vouchers_per_s": {c[:-3]: 1000 / df[c].mean() for c in ("base_ms", "gateway_v3_ms")}}
+        (OUT_DIR / "throughput_v3.json").write_text(json.dumps(v3_meta, indent=2), encoding="utf-8")
+        print(f"\nwrote {OUT_DIR}/throughput_gateway_v3.csv and throughput_v3.json (v2 outputs untouched)",
+              file=sys.stderr)
+        return 0
     if args.part in ("all", "burst"):
         b = burst()
         if b is not None:

@@ -28,12 +28,18 @@ log = logging.getLogger(__name__)
 VERIFIED = "verified"
 INVALID = "invalid"
 MISSING = "missing"
+OFF = "off"  # E2 ablation (VERIFY_RECEIPTS=0): not verified, nothing timed
+
+
+def verification_enabled(env: dict[str, str]) -> bool:
+    """VERIFY_RECEIPTS=0 is the E2 ablation switch (V1/V2); default on (V3 and every real run)."""
+    return (env.get("VERIFY_RECEIPTS") or "1").strip().lower() not in ("0", "false", "no", "off")
 
 
 @dataclass(frozen=True)
 class ReceiptCheck:
-    status: str  # verified | invalid | missing
-    ms: float
+    status: str  # verified | invalid | missing | off
+    ms: float | None
     reason: str | None = None
 
     @property

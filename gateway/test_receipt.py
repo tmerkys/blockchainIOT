@@ -166,3 +166,43 @@ def test_an_ok_run_with_an_invalid_receipt_becomes_unconfirmed(relayer):
     out["receiptSig"] = "0x" + "00" * 65
     status, rc = guard.check(out, Signed(v), STATUS_OK)
     assert status == STATUS_UNCONFIRMED and rc.status == INVALID and rc.ms >= 0
+
+
+# --- E2 ablation switch: receipts off means NO signing and NO verification ---------------
+
+
+def test_receipts_off_means_no_signing_at_the_gateway():
+    r = Relayer(config=RelayerConfig(chain_id=CHAIN_ID, payment_channel=CONTRACT, gateway_private_key=GATEWAY.key.hex(),
+                                     device_address=DEVICE.address, merchant_address=MERCHANT.address, receipts=False))
+    calls = []
+    import gateway.relayer as gr
+
+    real = gr.sign_receipt
+    gr.sign_receipt = lambda *a, **k: (calls.append(1), real(*a, **k))[1]
+    try:
+        v = _voucher()
+        held = r.relay(v, _sig(DEVICE, v), hold=True).model_dump()
+        settled = _settled(r, _voucher(nonce=2, amount=2_000))
+    finally:
+        gr.sign_receipt = real
+    assert calls == []
+    for out in (held, settled):
+        assert out["receipt"] is None and out["receiptSig"] is None and out["receiptSignMs"] is None
+
+
+def test_receipts_off_means_no_verification_on_the_device(monkeypatch):
+    import receipt as rmod
+
+    class Cfg:
+        chain_id, verifying_contract = CHAIN_ID, CONTRACT
+
+    called = []
+    monkeypatch.setattr(rmod, "verify_receipt", lambda *a, **k: called.append(1))
+    guard = ReceiptGuard({"GATEWAY_ADDRESS": GATEWAY.address, "VERIFY_RECEIPTS": "0"}, Cfg(), {"gateway": GATEWAY.address})
+    status, rc = guard.check({"receipt": None}, object(), STATUS_OK)
+    assert (status, rc.status, rc.ms, called) == (STATUS_OK, "off", None, [])
+
+
+def test_gateway_receipts_env_switch():
+    assert RelayerConfig.from_env({"GATEWAY_MERCHANT_MODE": "device_supplied"}).receipts is True
+    assert RelayerConfig.from_env({"GATEWAY_MERCHANT_MODE": "device_supplied", "GATEWAY_RECEIPTS": "0"}).receipts is False

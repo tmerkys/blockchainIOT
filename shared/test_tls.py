@@ -16,6 +16,11 @@ from pathlib import Path
 import pytest
 import requests
 
+# Server-side test (it starts TLS servers): needs cryptography + fastapi, which the Pi's
+# device-only venv does not have. Skip there instead of failing collection.
+pytest.importorskip("cryptography")
+pytest.importorskip("fastapi")
+
 _ROOT = Path(__file__).resolve().parent.parent
 for p in (str(_ROOT), str(_ROOT / "device"), str(_ROOT / "shared")):
     if p not in sys.path:

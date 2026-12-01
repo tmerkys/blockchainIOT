@@ -164,7 +164,9 @@ def load_env(path: Path = ENV_FILE) -> dict[str, str]:
         key, value = key.strip(), value.strip().strip('"').strip("'")
         values[key] = value
         os.environ.setdefault(key, value)
-    return values
+    # ...in the returned dict too (the PC-side twin of docs/ai_errors.md #21): callers such as
+    # scripts/gateway_serve.py read GATEWAY_PLAIN_HTTP / GATEWAY_MTLS / TLS paths from this dict.
+    return {key: os.environ.get(key, value) for key, value in values.items()}
 
 
 def require(env: dict[str, str], *names: str) -> list[str]:

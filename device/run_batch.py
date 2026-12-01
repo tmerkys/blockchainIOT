@@ -123,15 +123,18 @@ class ReceiptGuard:
     STATUS_UNCONFIRMED (logged by device/receipt.py)."""
 
     def __init__(self, env: dict[str, str], config: Any, state: dict[str, Any]) -> None:
-        from receipt import check_pinned_against_channel, pinned_gateway
+        from receipt import check_pinned_against_channel, pinned_gateway, verification_enabled
 
+        self.enabled = verification_enabled(env)
         self.gateway = pinned_gateway(env)
         check_pinned_against_channel(self.gateway, state)
         self.config = config
 
     def check(self, result: dict[str, Any], signed: Any, status: str) -> tuple[str, Any]:
-        from receipt import verify_receipt
+        from receipt import OFF, ReceiptCheck, verify_receipt
 
+        if not self.enabled:
+            return status, ReceiptCheck(OFF, None)  # E2 ablation: no verification, nothing timed
         rc = verify_receipt(result, signed.voucher, gateway=self.gateway, chain_id=self.config.chain_id,
                             verifying_contract=self.config.verifying_contract)
         if status == STATUS_OK and not rc.ok:

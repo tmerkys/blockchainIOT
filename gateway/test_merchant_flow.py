@@ -185,3 +185,15 @@ def test_a_merchant_refusal_does_not_advance_the_gateway_policy(rig):
     r = rig["g"].post("/voucher", json=close)
     assert r.status_code == 200, r.text
     assert r.json()["closed"] and len(rig["calls"]) == 1
+
+
+def test_pc_load_env_returns_environment_overrides(tmp_path, monkeypatch):
+    """The PC-side twin of #21: gateway_serve.py reads its flags from load_env's dict."""
+    from scripts.e2e_m1 import load_env
+
+    f = tmp_path / ".env"
+    f.write_text("GATEWAY_PORT=8000\nRPC_URL=http://file\n", encoding="utf-8")
+    monkeypatch.setenv("GATEWAY_PORT", "8002")
+    monkeypatch.delenv("RPC_URL", raising=False)
+    env = load_env(f)
+    assert env["GATEWAY_PORT"] == "8002" and env["RPC_URL"] == "http://file"

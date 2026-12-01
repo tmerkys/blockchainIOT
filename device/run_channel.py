@@ -31,6 +31,7 @@ true on chain, and the honest claim is that the cost moved off it.
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import statistics
 import sys
@@ -146,6 +147,9 @@ def main(argv: list[str] | None = None) -> int:
         "full-lifecycle amortisation. The device cannot read it: that receipt "
         "predates the channel and the Pi has no RPC.",
     )
+    parser.add_argument("--csv", default=None,
+                        help="v3 E3: write one row per voucher (and one for the closing tx) to this CSV")
+    parser.add_argument("--tag", default="", help="free-text label copied into every CSV row")
     args = parser.parse_args(argv)
 
     env = load_env()
@@ -156,6 +160,31 @@ def main(argv: list[str] | None = None) -> int:
     config = AgentConfig.from_env()
     account = load_account()
     transport = transport_from_env(env)  # v3 F4: TLS; v3 F3: the merchant service countersigns
+
+    # --- v3 E3: one CSV row per voucher ----------------------------------------------
+    e3_fields = ["tag", "kind", "nonce", "cumulativeUnits", "cumulativeAmount", "t0_wall", "signing_ms",
+                 "rtt_ms", "merchant_ms", "merchant_tls", "tls", "receipt", "t_receipt_verify_ms",
+                 "receipt_sign_ms", "reject_code", "txHash", "gasUsed", "l1Fee", "profile", "channel"]
+    e3_file = open(args.csv, "x", newline="", encoding="utf-8") if args.csv else None
+    e3_writer = csv.DictWriter(e3_file, fieldnames=e3_fields) if e3_file else None
+    if e3_writer:
+        e3_writer.writeheader()
+
+    def e3_row(signed: Any, payload: dict[str, Any], tr: Any, rc: Any, kind: str) -> None:
+        if e3_writer is None:
+            return
+        e3_writer.writerow({
+            "tag": args.tag, "kind": kind, "nonce": signed.voucher.nonce,
+            "cumulativeUnits": signed.event.cumulative_mwh, "cumulativeAmount": signed.voucher.cumulativeAmount,
+            "t0_wall": signed.event.t0_ns / 1e9, "signing_ms": round(signed.signing_ns / 1e6, 3),
+            "rtt_ms": round(tr.last_rtt_ns / 1e6, 3) if tr.last_rtt_ns is not None else None,
+            "merchant_ms": payload.get("merchantMs"), "merchant_tls": payload.get("merchantTls"), "tls": tr.tls,
+            "receipt": rc.status if rc else None, "t_receipt_verify_ms": rc.ms if rc else None,
+            "receipt_sign_ms": payload.get("receiptSignMs"), "reject_code": payload.get("code"),
+            "txHash": payload.get("txHash"), "gasUsed": payload.get("gasUsed"), "l1Fee": payload.get("l1Fee"),
+            "profile": config.profile_id, "channel": config.channel,
+        })
+        e3_file.flush()
 
     print("=== 1. channel ===================================================")
     print(f"  device           {account.address}")
@@ -215,7 +244,9 @@ def main(argv: list[str] | None = None) -> int:
                                     verifying_contract=config.verifying_contract)
                 if not rc.ok:
                     unconfirmed.append(final.voucher.nonce)
+                e3_row(final, held, transport, rc, "held")
             except GatewayError as exc:
+                e3_row(final, exc.body if isinstance(exc.body, dict) else {}, transport, None, "refused")
                 print(f"\n  GATEWAY REFUSED voucher nonce {final.voucher.nonce}: {exc}")
                 if exc.body:
                     print(f"  body: {json.dumps(exc.body, indent=2)}")
@@ -262,6 +293,7 @@ def main(argv: list[str] | None = None) -> int:
 
     rc = verify_receipt(result, final.voucher, gateway=pinned, chain_id=config.chain_id,
                         verifying_contract=config.verifying_contract)
+    e3_row(final, result, transport, rc, "closed" if not args.settle_only else "settled")
     print(f"  signed receipt   {rc.status}  (held vouchers unconfirmed: {len(unconfirmed)})")
     print(f"  tx               {result.get('txHash')}")
     print(f"  block            {result.get('blockNumber')}")
