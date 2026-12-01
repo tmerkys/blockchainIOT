@@ -78,6 +78,8 @@ class Rig:
     meter: Any
     g: TestClient  # the gateway app
     profile: Any
+    buyer: Any = None  # seller-first profiles (sensor_data): device/buyer.SensorBuyer
+    transport: Any = None  # HttpTransport over the in-process gateway
 
     def body(self, *, hold: bool = False, close: bool = False) -> dict[str, Any]:
         signed = self.agent.handle_event(self.meter.tick())
@@ -139,9 +141,16 @@ def anvil_rig(profile_id: str, *, merchant_seed: int = 7, device_seed: int = 3):
         profile = get_profile(profile_id)
         config = AgentConfig(channel=channel, verifying_contract=addr, chain_id=CHAIN_ID, profile=profile)
         agent = DeviceAgent(account=device, config=config, transport=LoggingTransport(stream=None))
-        meter = meter_for(config, power_kw=None, tick_seconds=None, seed=device_seed)
+        meter = buyer = None
+        if profile.first_signer == "buyer":
+            meter = meter_for(config, power_kw=None, tick_seconds=None, seed=device_seed)
+        else:
+            from buyer import SensorBuyer  # pinned sensor address = the merchant this rig started
+
+            buyer = SensorBuyer(account=device, config=config, sensor_address=merchant.address)
         yield Rig(w3=w3, contract=contract, channel=channel, payout=payout, funder=funder, device=device,
-                  gateway=gateway, merchant=merchant, agent=agent, meter=meter, g=g, profile=profile)
+                  gateway=gateway, merchant=merchant, agent=agent, meter=meter, g=g, profile=profile,
+                  buyer=buyer, transport=HttpTransport("http://testserver", session=g))
     finally:
         proc.terminate()
         proc.wait(timeout=10)

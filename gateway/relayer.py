@@ -436,6 +436,12 @@ class Relayer:
             if self.config.gateway_private_key
             else None
         )
+        # v3.1 G2: seller-first profiles (sensor_data). The gateway relays the sensor's
+        # offers and keeps, per channel, the offer it relayed last and the last one it saw
+        # accepted (held or settled); the next /offer reports the latter to the sensor.
+        self.seller_first = get_profile(self.config.service_profile).first_signer == "seller"
+        self._offers: dict[str, dict[str, Any]] = {}
+        self._offers_lock = threading.Lock()
         # Pipelining mode only (exp/concurrency): created lazily on first use.
         self._nonces: NonceManager | None = None
         self._channel_devices: dict[str, str] = {}
@@ -476,6 +482,64 @@ class Relayer:
         self.policy.commit(admission)
         return self.policy.profile.id
 
+    # --- v3.1 G2: seller-first (sensor_data) -----------------------------------
+
+    def offer(self, req: dict[str, Any], t2: float | None = None) -> dict[str, Any]:
+        """Relay a buyer's offer request to the sensor over the existing mTLS link, adding
+        this gateway's record of the channel's last accepted offer (fair-exchange bound:
+        the sensor issues offer n+1 only after offer n was accepted). Records the relayed
+        offer, so POST /voucher accepts only a voucher this gateway relayed."""
+        if not self.seller_first:
+            raise PolicyRejected("not_seller_first", f"{self.config.service_profile} is buyer-first; POST /voucher")
+        if self.merchant is None:
+            raise RelayerNotReady("a seller-first gateway needs MERCHANT_URL (the sensor service)")
+        channel = to_checksum_address(req["channel"])
+        with self._offers_lock:
+            accepted = (self._offers.get(channel) or {}).get("accepted")
+        body = {**req, "channel": channel,
+                "lastAccepted": {"nonce": accepted[0], "cumulativeAmount": accepted[1]} if accepted else None}
+        try:
+            payload, ms = self.merchant.offer(body)
+        except MerchantUnavailable as exc:
+            raise RelayerNotReady(str(exc)) from exc
+        v = payload["voucher"]
+        with self._offers_lock:
+            rec = self._offers.setdefault(channel, {"accepted": None})
+            rec["offered"] = (int(v["nonce"]), int(v["cumulativeAmount"]), bytes(HexBytes(v["serviceRef"])),
+                              int(v["deadline"]))
+            rec["location"] = payload.get("location")
+        return {**payload, "offerMs": round(ms, 3), "t2": t2, "t6": time.time()}
+
+    def _seller_signature(self, voucher: Voucher, sig_merchant: bytes | None) -> tuple[bytes, dict[str, Any]]:
+        """Seller-first: the sensor already signed the voucher in its offer. Accepted only if
+        it recovers to the channel's merchant AND the voucher is the offer this gateway
+        relayed (or the last accepted one again, e.g. resent with close)."""
+        if not sig_merchant:
+            raise PolicyRejected("merchant_sig_missing", "seller-first: the voucher must carry the sensor's signature")
+        key = (int(voucher.nonce), int(voucher.cumulativeAmount), bytes(voucher.serviceRef), int(voucher.deadline))
+        channel = to_checksum_address(voucher.channel)
+        with self._offers_lock:
+            rec = self._offers.get(channel) or {}
+        if key not in (rec.get("offered"), rec.get("accepted_key")):
+            raise PolicyRejected("offer_not_relayed", "this voucher is not an offer this gateway relayed")
+        self.verify_merchant(voucher, sig_merchant)  # VoucherRejected if not the channel's merchant
+        return sig_merchant, {"merchantLocation": rec.get("location")}
+
+    def _record_acceptance(self, voucher: Voucher, result: Any) -> Any:
+        """Seller-first: remember that this offer was accepted (held, or settled with a
+        receipt for a successful transaction); the next /offer tells the sensor."""
+        if not self.seller_first or not result.accepted:
+            return result
+        settled = bool(result.submitted) and not result.reason and not getattr(result, "failure", None)
+        if result.held or settled:
+            channel = to_checksum_address(voucher.channel)
+            with self._offers_lock:
+                rec = self._offers.setdefault(channel, {})
+                rec["accepted"] = (int(voucher.nonce), int(voucher.cumulativeAmount))
+                rec["accepted_key"] = (int(voucher.nonce), int(voucher.cumulativeAmount), bytes(voucher.serviceRef),
+                                       int(voucher.deadline))
+        return result
+
     def _merchant_sign(
         self, voucher: Voucher, sig_merchant: bytes | None, service: dict[str, Any] | None,
         profile: str | None, t0: float | None,
@@ -483,6 +547,8 @@ class Relayer:
         """v3 F3: who supplies the merchant signature. Service mode: the merchant service
         (its meter must agree), and a device-supplied one is refused — the device must
         not hold the merchant key. Otherwise (legacy/unit tests): whatever the device sent."""
+        if self.seller_first:  # v3.1 G2: lifted only for first_signer = seller
+            return self._seller_signature(voucher, sig_merchant)
         if self.merchant is None:
             return sig_merchant, ({"merchantLocation": "device_supplied"} if sig_merchant else {})
         if sig_merchant:
@@ -835,7 +901,8 @@ class Relayer:
         sig_merchant, mfields = self._merchant_sign(voucher, sig_merchant, service, profile, t0)  # v3 F3
         checked = self._commit(checked)  # only now: the merchant agreed
         if hold:
-            return self._held(voucher, device, checked, RelayResult, t0=t0, t1=t1, t2=t2, **mfields)
+            return self._record_acceptance(
+                voucher, self._held(voucher, device, checked, RelayResult, t0=t0, t1=t1, t2=t2, **mfields))
         merchant = self.verify_merchant(voucher, sig_merchant) if sig_merchant else None
         if merchant is None and self.config.submit:
             # settle() is 3-of-3. Sending without the third signature would buy
@@ -866,7 +933,7 @@ class Relayer:
             profile=checked,
             **mfields,
         )
-        return self._attach_receipt(self._submit(tx, result))
+        return self._record_acceptance(voucher, self._attach_receipt(self._submit(tx, result)))
 
     # --- pipelining (exp/concurrency; GATEWAY_PIPELINE=1, off by default) ----
     #

@@ -38,6 +38,7 @@ from hexbytes import HexBytes
 from pydantic import BaseModel, ConfigDict, Field
 
 from merchant.meter import MerchantMeter
+from merchant.sensor import OfferRequest, SellerRefused
 from shared.profiles import ServiceProfile, get_profile
 from shared.voucher import Voucher, sign_open_terms
 
@@ -158,6 +159,12 @@ class Merchant:
         self.profile = profile or get_profile(config.profile_id)
         self.meter = MerchantMeter(self.profile, clock=clock, seed=config.gain_seed)
         self._clock = clock
+        # v3.1 G2: a seller-first profile (sensor_data) sells offers instead of countersigning.
+        self.seller = None
+        if self.profile.first_signer == "seller":
+            from merchant.sensor import SensorSeller
+
+            self.seller = SensorSeller(self, clock=clock)
         self._chans: dict[str, _Chan] = {}
         self._lock = threading.Lock()
 
@@ -167,6 +174,8 @@ class Merchant:
 
     def countersign(self, req: CountersignRequest) -> dict[str, Any]:
         p = self.profile
+        if self.seller is not None:
+            raise MerchantRefused("seller_first", f"{p.id} is seller-first: the sensor signs offers (POST /offer)")
         if req.profile != p.id:
             raise MerchantRefused("profile_mismatch", f"merchant serves {p.id!r}, request says {req.profile!r}")
         v = Voucher(**req.voucher.model_dump())
@@ -312,6 +321,18 @@ def create_app(merchant: Merchant) -> FastAPI:
     @app.post("/consent")
     def consent(req: ConsentRequest) -> dict[str, Any]:
         return merchant.consent(req)
+
+    @app.exception_handler(SellerRefused)
+    async def _seller_refused(request: Request, exc: SellerRefused) -> JSONResponse:
+        log.info("offer refused: %s", exc.reason)
+        return JSONResponse(status_code=422, content={"code": exc.code, "reason": exc.reason})
+
+    @app.post("/offer")
+    def offer(req: OfferRequest) -> dict[str, Any]:
+        """v3.1 G2 (seller-first): the next signed reading and voucher for a channel."""
+        if merchant.seller is None:
+            raise MerchantRefused("not_seller_first", f"{merchant.profile.id} is buyer-first; use /countersign")
+        return merchant.seller.offer(req)
 
     @app.get("/health")
     def health() -> dict[str, Any]:

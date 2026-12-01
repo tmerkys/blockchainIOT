@@ -531,3 +531,80 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
 - **Local end-to-end rig** (`e2e/anvil_rig.py`, reused by G2/G3): anvil, the v3 artifact, fresh random keys
   funded with `anvil_setBalance` (never anvil's dev keys), the real gateway app with `submit` on, the real
   merchant app and the real device agent, in real time; HTTP in-process (TLS is covered by `shared/test_tls.py`).
+
+## v3.1 G2 — profile `sensor_data`, seller-first (author's approval, 2026-12-02)
+
+- **Same contract, same Voucher** (rule 10): all three parties sign the same EIP-712 voucher digest; who
+  signs first is off-chain only. Settle and close on the v3 PaymentChannel: `e2e/test_sensor_anvil.py`.
+- **Message flow (approved): pull through the gateway, two round trips, no new network path.**
+  1. buyer (device role, Pi) → gateway `POST /offer {channel, sessionId, nonce, baseline, profile}` (TLS);
+  2. gateway → sensor `POST /offer` over the existing mTLS link, adding `lastAccepted` from its relay record;
+  3. the sensor (merchant role, merchant service on the Pi, own key) waits for its next sample, builds the
+     voucher, signs the voucher (`sigMerchant`) and the reading (`sigReading`), and returns the offer;
+  4. the gateway records the relayed offer and returns it to the buyer;
+  5. the buyer verifies (below) and countersigns, then `POST /voucher` with `sigDevice` + the sensor's
+     `sigMerchant` + the plaintext fields;
+  6. the gateway checks the device signature, the F2 policy (serviceRef, amount, rate), that the voucher
+     is the offer it relayed (`offer_not_relayed`), and that `sigMerchant` recovers to the channel's merchant;
+     then it countersigns and settles or holds.
+  - **Limitation (thesis): lab detour.** Buyer and sensor run on the same Pi (separate Linux users), so
+    every reading goes Pi → PC → Pi → PC → Pi before the payment voucher; a real deployment would put them
+    on different hosts.
+- **`merchant_sig_from_device` lifted only for `first_signer = seller`** (approved). For buyer-first
+  profiles the gateway still refuses a device-supplied merchant signature (F3). For seller-first it accepts
+  the sensor's signature carried by the buyer only if it recovers to the channel's merchant AND the voucher
+  (nonce, cumulativeAmount, serviceRef, deadline) is the offer this gateway relayed, or the last accepted one
+  again (resent with `close`).
+- **Fair exchange (author's required change).** The buyer sees the reading before it signs; a seller-first
+  flow cannot avoid that. Bound: the sensor keeps **at most one unpaid offer per channel**.
+  - The gateway keeps a relay record per channel: the offer it relayed last and the last offer it saw
+    accepted (held, or settled with a successful transaction). Each `/offer` call to the sensor carries
+    `lastAccepted = {nonce, cumulativeAmount}` from that record.
+  - The sensor issues offer n+1 only if `lastAccepted` equals its own last offer n; otherwise it refuses with
+    **`unpaid_offer`** and issues nothing (a new session does not escape it). Asking again for offer n returns
+    the same offer (`repeat: true`), no new reading. An acceptance the sensor never offered is refused
+    (`unpaid_offer`, or `bad_acceptance` if no offer is pending).
+  - Tests: `gateway/test_sensor_flow.py::test_a_buyer_that_takes_a_reading_and_never_signs_gets_no_more`
+    and `merchant/test_sensor_offer.py::test_a_buyer_that_never_pays_costs_exactly_one_reading`: the sensor's
+    loss is exactly one reading per channel; paying offer n late reopens the channel.
+  - **Residual risk (thesis limitations):** (1) one reading per channel is always at risk; (2) a gateway
+    colluding with the buyer can report an acceptance that never happened, so the bound then relies on the
+    gateway; (3) the relay record and the sensor's state are in memory: after a gateway restart a channel with
+    a pending offer is refused (`unpaid_offer`) until a new channel is opened; a sensor restart forgets the
+    pending offer (one more reading at risk per restart), the same class of limitation as the merchant's.
+- **Buyer checks before countersigning** (`device/buyer.py`; any failure: no signature, nothing sent, state
+  not advanced): `sigReading` and `sigMerchant` recover to the sensor address pinned in the buyer's env
+  (`SENSOR_ADDRESS`, never from the response) → `bad_sensor_signature`; `readingHash = keccak256(reading text)`
+  → `reading_hash_mismatch`; towerId = the profile's → `wrong_tower`; channel → `wrong_channel`; serviceRef
+  recomputes → `serviceRef_mismatch`; `cumulativeReadings` = readings received in the session + 1 →
+  **`count_mismatch`** (approved; the buyer-side counterpart of `meter_mismatch`); nonce → `stale_nonce`;
+  amount = session baseline + price × count → `amount_mismatch`; deadline in (now, now + 600 s] → `bad_deadline`.
+- **Exact encodings (author's answer 4).**
+  - `towerId`: a UTF-8 string; wherever hashed or signed it is `keccak256(utf8(towerId))`, 32 bytes
+    (`shared/profiles.tower_id_hash`).
+  - `readingHash = keccak256(utf8(reading))`, where `reading` is the sensor's canonical JSON text (sorted keys,
+    no spaces), transmitted as that exact text.
+  - serviceRef (scheme `reading_tower_count_timestamp_v1`) = `keccak256(readingHash:bytes32 ‖
+    keccak256(utf8 towerId):bytes32 ‖ cumulativeReadings:uint256 big-endian ‖ timestamp:uint64 big-endian)`;
+    `cumulativeReadings` must equal `cumulativeUnits`; `sessionId` is plaintext only.
+  - `SensorReading(address channel, bytes32 towerId, string sessionId, uint256 cumulativeReadings,
+    bytes32 readingHash, uint64 timestamp)`, EIP-712 under the voucher domain (`MagisVoucher`/`1`, chainId,
+    contract), own typehash, so it can never pass as a voucher or receipt signature. `channel` binds a reading
+    to the buyer's channel.
+- **Sampling and rate.** `simulator.kind = sensor_sampler`, one sample per `sample_interval_s` = 2 s; the
+  sensor sells a channel its next sample only a full interval after the last one it sold there (not just at
+  the next 2 s grid boundary; `docs/ai_errors.md` #37). The gateway limit is set directly:
+  `max_units_per_second` = 0.5 readings/s, same token bucket (30 s cap = 15 readings; a fresh channel starts
+  at slack 3 s = 1.5 readings), so readings faster than the sampling rate are refused only once the bucket is
+  spent (1 reading/s on a fresh channel: within seconds; `gateway/test_sensor_flow.py`). No merchant-meter
+  comparison: the sensor is the source and the buyer counts, so `merchant_allowance_units` is not required
+  for seller-first profiles.
+- **Price:** 1e12 wei per reading (configurable). Illustrative only, at the thesis rate 2,228.86 EUR/ETH:
+  €0.0022 per reading.
+- **Timing for P1 (author).** t0 = the buyer's offer request; the buyer also has the voucher POST instant
+  (`HttpTransport.last_marks.t_send_ns`), `offer_ms` (offer round trip) and `t_reading_verify_ms` (checks
+  only, signing excluded; `device/buyer.Purchase`). The P1 CSV must report latency both from the offer request
+  (t4 − t0) and from the voucher POST (t4 − t_send), so sensor_data is comparable with ev_charging on the same
+  path segment (written by the G4 runner).
+- **Endpoints:** gateway `POST /offer` (seller-first gateways only; `not_seller_first` otherwise). Merchant
+  service `POST /offer` for a seller-first profile; its `/countersign` refuses with `seller_first`.

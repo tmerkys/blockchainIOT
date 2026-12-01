@@ -62,9 +62,45 @@ def _session_segment_timestamp_v1(fields: dict[str, Any]) -> bytes:
     return _session_cumulative_timestamp_v2(fields)
 
 
+def tower_id_hash(tower_id: str) -> bytes:
+    """sensor_data (v3.1 G2): towerId is a UTF-8 string; everywhere it is hashed or signed
+    it appears as keccak256(utf8(towerId)), 32 bytes (serviceRef and SensorReading)."""
+    if not isinstance(tower_id, str) or not tower_id:
+        raise ValueError("towerId must be a non-empty string")
+    return keccak(tower_id.encode("utf-8"))
+
+
+def _bytes32(value: Any, name: str) -> bytes:
+    raw = bytes.fromhex(value.removeprefix("0x")) if isinstance(value, str) else bytes(value)
+    if len(raw) != 32:
+        raise ValueError(f"{name} must be 32 bytes")
+    return raw
+
+
+def _reading_tower_count_timestamp_v1(fields: dict[str, Any]) -> bytes:
+    """sensor_data (v3.1 G2): keccak256(readingHash:bytes32 ‖ keccak256(utf8 towerId):bytes32
+    ‖ cumulativeReadings:uint256 ‖ timestamp:uint64).
+
+    `cumulativeReadings` is the session's reading count, equal to `cumulativeUnits` (the
+    name every check uses), so the count the gateway and the buyer check is bound to the
+    signed voucher (author's answer, G0 point 2). `sessionId` travels in plaintext only.
+    """
+    if int(fields.get("cumulativeReadings", -1)) != int(fields["cumulativeUnits"]):
+        raise ValueError("cumulativeReadings must equal cumulativeUnits")
+    units = int(fields["cumulativeUnits"])
+    ts = int(fields["timestamp"])
+    if not 0 <= units <= UINT256_MAX:
+        raise ValueError("cumulativeReadings out of uint256 range")
+    if not 0 <= ts <= UINT64_MAX:
+        raise ValueError("timestamp out of uint64 range")
+    return keccak(_bytes32(fields["readingHash"], "readingHash") + tower_id_hash(fields["towerId"])
+                  + units.to_bytes(32, "big") + ts.to_bytes(8, "big"))
+
+
 SERVICE_REF_SCHEMES: dict[str, Callable[[dict[str, Any]], bytes]] = {
     "session_cumulative_timestamp_v2": _session_cumulative_timestamp_v2,
     "session_segment_timestamp_v1": _session_segment_timestamp_v1,
+    "reading_tower_count_timestamp_v1": _reading_tower_count_timestamp_v1,
 }
 
 # Plaintext fields a scheme needs on the wire besides sessionId/cumulativeUnits/timestamp,
@@ -72,12 +108,16 @@ SERVICE_REF_SCHEMES: dict[str, Callable[[dict[str, Any]], bytes]] = {
 SERVICE_REF_EXTRAS: dict[str, Callable[[int], dict[str, Any]]] = {
     "session_cumulative_timestamp_v2": lambda units: {},
     "session_segment_timestamp_v1": lambda units: {"segmentId": units},
+    # seller-first: the sensor builds the fields (reading, tower), not the buyer's agent
+    "reading_tower_count_timestamp_v1": lambda units: {"cumulativeReadings": units},
 }
 
-SIMULATOR_KINDS = ("kwh_meter", "segment_counter")
+SIMULATOR_KINDS = ("kwh_meter", "segment_counter", "sensor_sampler")
 """kwh_meter: EV charger (v3). segment_counter: road segments at a vehicle speed (v3.1 G1).
 Both are a rate model that `shared/charger.py` integrates: a rate in display units per
-hour (kW, or km/h) times units per display unit (mWh per kWh, or segments per km)."""
+hour (kW, or km/h) times units per display unit (mWh per kWh, or segments per km).
+sensor_sampler (v3.1 G2): a sensor that takes one sample every `sample_interval_s`; a unit is
+one reading (rate = 3600 / interval readings per hour, no variation)."""
 
 COUNTER_KINDS = ("segment_counter",)
 """Kinds whose attestor counts whole units: its reading is floored (a counter, not a meter)."""
@@ -99,6 +139,8 @@ class Simulator:
     """Each meter's fixed gain error per session is drawn from ±meter_noise."""
     segment_m: float | None = None
     """segment_counter only: segment length. `power_kw` then holds the speed in km/h."""
+    tower_id: str | None = None
+    """sensor_sampler only: the sensor's id (UTF-8), hashed with keccak256 where it is signed."""
 
     @property
     def rate_per_hour(self) -> float:
@@ -237,6 +279,12 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         if int(raw["units_per_display_unit"]) * seg != 1000:
             raise ValueError(f"profile {pid}: units_per_display_unit must be 1000 / segment_m (segments per km)")
         rate, tick = speed, seg / 1000 / speed * SECONDS_PER_HOUR
+    elif kind == "sensor_sampler":
+        interval = float(sim["sample_interval_s"])
+        if interval <= 0 or int(raw["units_per_display_unit"]) != 1:
+            raise ValueError(f"profile {pid}: sample_interval_s > 0 and units_per_display_unit 1 (one reading)")
+        tower_id_hash(str(sim["tower_id"]))  # validates
+        rate, tick, seg = SECONDS_PER_HOUR / interval, interval, None
     else:
         rate, tick, seg = float(sim["power_kw"]), float(sim["tick_seconds"]), None
     simulator = Simulator(
@@ -244,8 +292,9 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         tick_seconds=tick, jitter=float(sim["jitter"]),
         charger_seed=str(sim.get("charger_seed", "magis-charger-v3")),
         bucket_s=float(sim.get("bucket_s", 0.1)),
-        meter_noise=float(sim.get("meter_noise", 0.005)),
+        meter_noise=float(sim.get("meter_noise", 0.0 if kind == "sensor_sampler" else 0.005)),
         segment_m=seg,
+        tower_id=str(sim["tower_id"]) if kind == "sensor_sampler" else None,
     )
     if simulator.power_kw <= 0 or simulator.tick_seconds <= 0 or not 0 <= simulator.jitter < 1:
         raise ValueError(f"profile {pid}: bad simulator parameters")
@@ -269,8 +318,13 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         raise ValueError(f"profile {pid}: first_signer must be buyer or seller")
     max_ups = raw.get("max_units_per_second")
     allowance_units = raw.get("merchant_allowance_units")
-    if kind != "kwh_meter" and (max_ups is None or allowance_units is None):
-        raise ValueError(f"profile {pid}: {kind} needs max_units_per_second and merchant_allowance_units set directly")
+    if kind != "kwh_meter" and max_ups is None:
+        raise ValueError(f"profile {pid}: {kind} needs max_units_per_second set directly")
+    # The allowance is the attestor's tolerance against the BUYER's meter. A seller-first
+    # profile has no such comparison (the seller is the source and the buyer counts), so it
+    # is required only for buyer-first kinds other than kwh_meter.
+    if kind != "kwh_meter" and raw["first_signer"] == "buyer" and allowance_units is None:
+        raise ValueError(f"profile {pid}: {kind} needs merchant_allowance_units set directly")
     if allowance_units is not None and (int(allowance_units) != allowance_units or allowance_units < 1):
         raise ValueError(f"profile {pid}: merchant_allowance_units must be a whole number >= 1")
     profile = ServiceProfile(

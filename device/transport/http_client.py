@@ -250,7 +250,11 @@ class HttpTransport:
         accepted but not submitted is *not* an error - that is calldata-only
         mode, and the caller reads `submitted` to tell the two apart.
         """
-        body = self.build_request(signed, close=close, hold=hold)
+        return self.send_body(self.build_request(signed, close=close, hold=hold))
+
+    def send_body(self, body: dict[str, Any]) -> dict[str, Any]:
+        """POST an already built /voucher body (v3.1 G2: the seller-first buyer builds its
+        own). Same marks and errors as `send`, which now calls this."""
         endpoint = f"{self.url}/voucher"
 
         # Both clocks, at both ends of the exchange. `t4_dev` is mark t4 taken
@@ -289,6 +293,24 @@ class HttpTransport:
             )
 
         self.last_response = payload
+        return payload
+
+    def request_offer(self, body: dict[str, Any]) -> dict[str, Any]:
+        """v3.1 G2 (seller-first): POST /offer, the sensor's next signed reading and voucher,
+        relayed by the gateway. A refusal (e.g. `unpaid_offer`) raises GatewayError."""
+        endpoint = f"{self.url}/offer"
+        try:
+            response = self.session.post(endpoint, json=body, timeout=self.timeout)
+        except requests.RequestException as exc:
+            raise GatewayError(f"gateway unreachable at {endpoint}: {exc}") from exc
+        try:
+            payload = response.json()
+        except ValueError:
+            payload = {"raw": response.text}
+        if response.status_code != 200:
+            reason = payload.get("reason") or payload.get("detail") or response.text
+            raise GatewayError(f"gateway refused the offer ({response.status_code}): {reason}",
+                               status=response.status_code, body=payload)
         return payload
 
     def channel_state(self, channel: str) -> dict[str, Any]:

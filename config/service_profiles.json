@@ -63,5 +63,20 @@
     "merchant_allowance_units": 1,
     "max_amount_per_window": null,
     "first_signer": "buyer"
+  },
+  "sensor_data": {
+    "description": "A sensor sells readings (v3.1 G2, seller-first): the sensor (merchant role) signs each reading and builds and signs the voucher; the buyer (device role) checks the reading and countersigns. One reading per 2 s.",
+    "unit": "reading",
+    "display_unit": "reading",
+    "units_per_display_unit": 1,
+    "price": {"wei": 1000000000000, "per_units": 1},
+    "service_ref": "reading_tower_count_timestamp_v1",
+    "simulator": {"kind": "sensor_sampler", "sample_interval_s": 2.0, "tower_id": "magis-tower-01",
+                  "jitter": 0.0, "charger_seed": "magis-sensor-v3.1"},
+    "max_units_per_second": 0.5,
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "max_amount_per_window": null,
+    "first_signer": "seller"
   }
 }

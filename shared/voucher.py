@@ -254,6 +254,58 @@ def receipt_typed_data(
     }
 
 
+# --- v3.1 G2: the sensor's signature over a reading (sensor_data, seller-first) ----------
+
+SENSOR_READING_TYPES: dict[str, list[dict[str, str]]] = {
+    "EIP712Domain": VOUCHER_TYPES["EIP712Domain"],
+    "SensorReading": [
+        {"name": "channel", "type": "address"},
+        {"name": "towerId", "type": "bytes32"},
+        {"name": "sessionId", "type": "string"},
+        {"name": "cumulativeReadings", "type": "uint256"},
+        {"name": "readingHash", "type": "bytes32"},
+        {"name": "timestamp", "type": "uint64"},
+    ],
+}
+"""Own typehash, same domain as vouchers: a reading signature can never pass as a voucher
+or receipt signature. `towerId` is keccak256(utf8(towerId)) (shared/profiles.tower_id_hash);
+`channel` binds the reading to the buyer's channel, so an offer cannot be resold to another."""
+
+
+def sensor_reading_typed_data(
+    *, channel: str, tower_id: str, session_id: str, cumulative_readings: int, reading_hash: str | bytes,
+    timestamp: int, chain_id: int, verifying_contract: str,
+) -> dict[str, Any]:
+    from eth_utils import keccak
+
+    rh = HexBytes(reading_hash)
+    if len(rh) != 32:
+        raise ValueError("readingHash must be 32 bytes")
+    if not tower_id:
+        raise ValueError("towerId must be a non-empty string")
+    return {
+        "types": SENSOR_READING_TYPES,
+        "primaryType": "SensorReading",
+        "domain": {"name": DOMAIN_NAME, "version": DOMAIN_VERSION, "chainId": chain_id,
+                   "verifyingContract": to_checksum_address(verifying_contract)},
+        "message": {"channel": to_checksum_address(channel), "towerId": keccak(tower_id.encode("utf-8")),
+                    "sessionId": session_id, "cumulativeReadings": int(cumulative_readings),
+                    "readingHash": bytes(rh), "timestamp": int(timestamp)},
+    }
+
+
+def sign_sensor_reading(account: Any, **fields: Any) -> HexBytes:
+    return HexBytes(account.sign_typed_data(full_message=sensor_reading_typed_data(**fields)).signature)
+
+
+def recover_sensor_reading_signer(signature: str | bytes, **fields: Any) -> str:
+    from eth_account import Account
+    from eth_account.messages import encode_typed_data
+
+    return Account.recover_message(encode_typed_data(full_message=sensor_reading_typed_data(**fields)),
+                                   signature=HexBytes(signature))
+
+
 def sign_receipt(account: Any, **fields: Any) -> HexBytes:
     return HexBytes(account.sign_typed_data(full_message=receipt_typed_data(**fields)).signature)
 
