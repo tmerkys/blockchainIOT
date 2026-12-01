@@ -1,0 +1,20 @@
+{
+  "taken_utc": "2026-12-01T14:18:57Z",
+  "n": 1000,
+  "machine": "gateway laptop (Windows), one core, perf_counter_ns",
+  "ms_per_voucher": {
+    "verify_device_ms": 6.0071898,
+    "policy_ms": 0.11708000000000002,
+    "merchant_ms": 4.9701583000000005,
+    "verify_merchant_ms": 5.9789163,
+    "cosign_ms": 4.851280399999999,
+    "encode_ms": 0.8664336,
+    "receipt_ms": 4.8400778,
+    "base_ms": 17.7038201,
+    "gateway_v3_ms": 22.6609779
+  },
+  "vouchers_per_s": {
+    "base": 56.484984277489346,
+    "gateway_v3": 44.128722264893966
+  }
+}

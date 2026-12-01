@@ -1333,3 +1333,58 @@ Not a reported condition. No transactions: the smoke gateway ran with `GATEWAY_S
   4. The merchant's allowlist startup check (f182841) cannot be observed from outside without a
      restart with a bad entry; enforcement was last seen in the journal at 14:36 (403 for
      127.0.0.1). With mTLS, a client without a cert never reaches the allowlist.
+
+## Experiment day (2026-12-01) — tooling, dry run, PREP block
+- Code: tooling `031a7f9`, fixes `f6a9251` / `31dd12e` / `e639384` (both machines). V0 runs from
+  `results-v2` (`e0c98cc`) worktrees: PC `../magis-v2`, Pi `~/magis-v2`.
+- **Dry run on anvil with the real Pi** (E2 interleaved V0–V3 + V3cc, E3 v3/v2, E4 local + live, E5):
+  - Everything ran end to end; dry CSVs were deliberately not kept.
+  - It found and fixed: env-only overlay keys dropped by `load_env` (#22), `nmcli` reporting power
+    saving as a word, the new-session/first-tick interaction in the live sweep, and the sweep's nonce
+    after re-runs.
+  - Switch check from the dry E2 CSV: V1 `tls=off`, merchant link off, `receipt=off`; V2 TLS/mTLS,
+    `receipt=off`; V3 TLS/mTLS, `receipt=verified` (≈ 19.6 ms); V0 v2 code (settle gas 77,289).
+- **V0 legacy merchant key:** `0xe6031146256a4B2dDF421efDAde9572198e44E84`. Generated on the Pi
+  (`~/magis-v2/.env`, mode 600), used only by V0's device on the v2 contract, deleted after the day.
+  It does not affect results: ECDSA signing and verification cost and the contract's gas do not
+  depend on which key signs (same curve, same code path, same calldata size).
+- **Live channels** (Base Sepolia; addresses in `experiments/results/e2_channels.json`):
+
+  | name | contract | channel | deposit (wei) | open tx | gas |
+  |---|---|---|---|---|---|
+  | V1 | v3 `0xA389…6ad8` | `0x431C99840D60b6FfA9dc42Bee858A71Cc8716b7F` | 1e13 | `0x3038949…2743` | 178,856 |
+  | V2 | v3 | `0x4707E1d658D2C1941650CCF446E3F7270A52b817` | 1e13 | `0x94cff49…c41c9` | 178,868 |
+  | V3 (+V3cc) | v3 | `0xb94E29dB5E0e1Ca0F6BcbBE7bCf83Ca7649c3AEf` | 3e13 | `0xd0d9e4f…a1` | 178,868 |
+  | E3 v3 | v3 | `0x1c3236aA47A7155cAbA7955d7c7d1136C9d41138` | 2e13 | `0x780c4a1…f15` | 178,868 |
+  | V0 | v2 `0xb746…4bF9` | `0x3a3534e35C31d1770d0630104b7cB7c6c9230069` | 2e13 | `0x9b0eff7…3fc` | 149,967 |
+  | E3 v2 | v2 | `0xb40FDA22BCE4702bCe340b7F6Ac9F8F4752e1103` | 2e13 | `0x8223fce…7a` | 149,967 |
+
+- **E4 local sweep** (`experiments/results/e4_local_20261201T141819Z.csv`, 80 trials: in-process
+  gateway + merchant + device, simulated clock, 2 s ticks, 50 ms latency, a fresh channel per trial,
+  profile `ev_charging_scaled`). Rejecting layer, 5/5 reps identical in every cell:
+
+  | size | early (3rd voucher, ≈ 83 Wh) | late (50th voucher, ≈ 1.4 kWh) |
+  |---|---|---|
+  | +0.5 % | none | none |
+  | +1 % | none | none |
+  | +2 % | none | merchant |
+  | +5 % | none | merchant |
+  | +8 % | merchant | gateway |
+  | +15 % | merchant | gateway |
+  | +30 % | gateway | gateway |
+  | +100 % | gateway | gateway |
+
+  Early, the merchant's absolute allowance (≈ 3.66 Wh) dominates, so up to +5 % is accepted. Late, the
+  1.1 % tolerance applies, and from +8 % the gateway's token bucket, which an honest device at full
+  power keeps nearly empty, refuses first. Live (dry run), a long-lived channel's bucket is full, so the
+  merchant, not the gateway, caught +100 % early: a real difference between a fresh and an aged channel.
+- **E5** (`experiments/analysis/throughput_gateway_v3.csv`, `throughput_v3.json`; N = 1000, one core,
+  gateway laptop; v2 outputs untouched). Mean ms per voucher: verify device 6.007, policy 0.117,
+  verify merchant 5.979, co-sign 4.851, encode 0.866, receipt 4.840 → **base (v2 path) 17.704 ms
+  (56 vouchers/s), gateway v3 22.661 ms (44 vouchers/s)**. The merchant's countersign CPU (4.970 ms)
+  runs on the Pi in deployment and is not in the gateway figure. Pure-Python ECDSA throughout.
+- **E3 deferred:** the Pi governor was `ondemand` (reset by the reboot) and E3 measures per-voucher
+  latency. It runs first once the governor is `performance`.
+- Preconditions seen: Pi chrony → time.cloudflare.com, 0.04 ms; **PC w32tm → time.windows.com** (last
+  sync 15:10 local), a different source than the Pi; all gateways on publicnode; Pi WiFi power saving
+  `disable`; eth0 no carrier, route to the gateway via wlan0.

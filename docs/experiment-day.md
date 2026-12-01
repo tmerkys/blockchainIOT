@@ -1,4 +1,5 @@
 # Experiment day — runbook for the main v3 session
+n> **Superseded in part (2026-12-01):** the day runs the interleaved design in `docs/decisions.md` ("Experiment day design"): all gateways side by side via `experiments/e2_stack.py`, E2 via `experiments/e2_run.py`, no V0-repeat, WiFi only. The preconditions and budget below still apply.
 
 Order: **E4 sweep (local)** → **E2: V0 → V1 → V2 → V3 → V0-repeat** (each under both WiFi
 settings) → **E3** → **E5** → *optional* **V3 + coincurve** → **E4 live (2–3 sizes)**.

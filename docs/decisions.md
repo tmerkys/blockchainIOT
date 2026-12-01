@@ -410,3 +410,29 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   whether its `Settled` event carries the claimed channel, nonce and amount, and whether the
   channel's `paid` reached it. On the smoke-test v3-S1 CSV via Alchemy: 10/10 confirmed. A claim 1 wei
   too high was reported as a mismatch on both the event and `paid`.
+
+## Experiment day design (author, 2026-12-01) — supersedes the block order in docs/experiment-day.md
+
+- **E2 interleaved:** rounds of V0, V1, V2, V3 in seeded random order until n = 30 each (batch 5 =
+  one session; round and order are CSV columns), all under **controlled WiFi**. Plus **V0 and V3
+  interleaved under default WiFi** (power saving on; batch 3, so more sessions and more first
+  vouchers) for the first-voucher false-`meter_mismatch` rate. No Ethernet sessions, no separate
+  V0-repeat, never anything in parallel.
+- **No manual switching:** all four gateways run side by side (`experiments/e2_stack.py`; V0 :8010 v2
+  code from a results-v2 worktree, V1 :8011, V2 :8012, V3 :8013). The merchant serves mTLS on :8100
+  and, for V1 only, plain HTTP on :8101 (`MERCHANT_PLAIN_PORT`), from one process and one state.
+  Variants are chosen by flags (`GATEWAY_RECEIPTS`, `VERIFY_RECEIPTS`, plain-HTTP flags) and the Pi's
+  per-variant overlays.
+- **V0 merchant key:** a freshly generated throwaway "legacy merchant" key, made on the Pi and stored
+  only in the Pi's V0 config (`~/magis-v2/.env`, 600). It is used only on the existing v2 contract
+  `0xb746…4bF9` (runtime bytecode verified identical to `results-v2`) with a new v2 channel, and is
+  deleted after the day. It does not affect results: ECDSA cost and gas are independent of the key.
+- **Order rule (found in the dry run):** never send held vouchers on a channel before its settle-path
+  batches. The gateway and merchant remember held nonces, the chain does not, and `run_batch` resumes
+  from the chain. So E4 live (hold path) runs last on the V3 channel, after E2 and V3cc.
+- **Sessions on one channel must be at least one tick apart** (dry-run finding). The device meter
+  credits a session's first tick with a nominal tick of energy, while the merchant (#15) starts a new
+  session's window no earlier than its last countersign on that channel. A device restarting a session
+  sooner than one tick after its previous voucher would be refused. E2 batches on the same channel are
+  tens of seconds apart, so E2 is unaffected; the live sweep waits a tick between trials. To state as a
+  limitation.
