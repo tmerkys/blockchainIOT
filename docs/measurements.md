@@ -1450,6 +1450,9 @@ rest = the remainder (return to the Pi).
 | default | V3 | 931.8 ± 32.9 | 947.3 | 951.5 ± 32.9 | 19.67 | 14.25 | 6.1 | 693.3 | 212.4 | 5.8 | 77,957 | 3.82e11 |
 | controlled | V3cc | 917.4 ± 47.1 | 917.3 | 919.3 ± 47.1 | 1.95 | 2.93 | 5.8 | 697.3 | 205.9 | 5.4 | 77,957 | 3.65e11 |
 
+- **Note (2026-12-01, report step, `docs/ai_errors.md` #26):** the `sign` column above is `t1_wall − t0_wall`;
+  the `signing_ms` column (monotonic, the defined measure) is ≈ 0.30 ms lower for V1–V3/V3cc (V3 13.75, V3cc 2.63).
+  The report uses `signing_ms` (`experiments/analysis/v3_e2_components.csv`). "±" in this table = 95 % CI half-width (t), not SD.
 - V0's larger uplink (≈ 20 ms) contains the legacy device-side merchant countersign (`cpu_countersign_ms`
   mean 13.14) between t1 and the send. In v3 the merchant runs on the Pi as a separate service:
   `merchant_ms` mean 26.55 / 28.19 / 25.35 (V1/V2/V3, controlled) inside `gw`.
@@ -1475,3 +1478,159 @@ on run order: e.g. +30 % early was refused at device−merchant +85,208 vs allow
 from earlier trials' accepted over-claims. The gateway refused nothing (the aged channel's token
 bucket was full, as in the dry run). What the run shows is that, on an aged channel, the merchant's
 cumulative check bounds the total accepted over-claim at its channel-level allowance.
+
+## Report step (2026-12-01, after the MAIN block) — E2 statistics, default-WiFi check, E4 live with fresh channels
+- **Code:** PC `5d28aa4` + uncommitted `experiments/analyze_v3.py`, `experiments/e4_live_fresh.py` (gateway code
+  identical to `62eee13`: `git diff 62eee13 5d28aa4` touches only docs, data, `scripts/clock_probe.py`,
+  `scripts/verify_onchain.py`). Pi `62eee13`, clean device code, unmodified `experiments/e4_sweep.py`.
+- **Statistics** (`python experiments/analyze_v3.py` → `experiments/analysis/v3_e2_latency.csv`,
+  `v3_e2_components.csv`, `v3_e2_welch.csv`, `v3_e2_network.csv`, `v3_e2_first_voucher.csv`,
+  `v3_e3_components.csv`, `v3_e4_live_fresh.csv`, `v3_economics.csv`). Raw inputs: the MAIN-block CSVs only.
+  - "±" in every earlier summary = half-width of the t-based 95 % CI of the mean (checked: V0 controlled
+    932.3 ± 38.9 ↔ SD 104.2, n = 30).
+  - Welch, controlled: V0→V1 −13.3 ms (95 % CI −63.3…+36.8, p = 0.60); V1→V2 +6.9 (−40.7…+54.5, p = 0.77);
+    V2→V3 −4.1 (−52.7…+44.5, p = 0.87); V0→V3 −10.5 (−61.5…+40.5, p = 0.68). No variant difference detected.
+  - Default WiFi (power saving `enable`): **no network spike > 100 ms in any of the 60 rows**; max `network_ms`
+    24.9 (V0) / 26.7 (V3). The first-voucher false-reject test (V3 0/10, exact one-sided 95 % upper bound 25.9 %)
+    was therefore not exposed to wake-up spikes.
+  - Pi `t_receipt_verify_ms` V3 19.60 ± 0.14 vs V3cc 1.95 ± 0.04; device signing 13.75 ± 0.21 vs 2.63 ± 0.21.
+- **E4 live, fresh channel per trial** (`experiments/e4_live_fresh.py`; supersedes, for cell-by-cell use, the
+  order-dependent first live sweep `e4_live_20261201T151211Z.csv`, #23, which is kept and labelled as such).
+  - 18 new v3 channels on `0xA389…6ad8` (one per size × position × rep; addresses and open txs in
+    `experiments/results/e4_fresh_channels.json`), deposit 5e12 wei each, opened 15:30 UTC.
+    Open gas 178,844–178,868. Fees 27,409,288,693,492 wei (of which L1 data 8,092,120,693,492); deposits
+    9e13 wei stay locked in the 18 channels (no `close()` sent; each still `paid = 0`, `nonce = 0`, checked
+    on chain after the run). Funder 12,695,899,574,592,732 → 12,578,490,285,899,240 wei (−1.174e14 =
+    0.000117 ETH, budget 0.002 ETH).
+  - Run 15:31–15:37 UTC, seed 104 (trial order shuffled), one trial at a time, V3 gateway alone on :8013
+    (TLS, mTLS merchant, receipts on), hold path, Pi governor `performance` and WiFi power saving `disable`
+    checked before every trial, eth0 unavailable. Clock (`scripts/clock_probe.py`): Pi − PC +76.4 ms at
+    15:30, +65.3 ms at 15:38 (PC still slewing to time.cloudflare.com; Pi chrony 0.00003 ms). The outcome
+    depends only on single-clock durations.
+  - Data: `experiments/results/e4_livefresh_20261201T153047Z.csv` (reason text repaired for encoding, #29).
+
+    | size | early (3rd voucher, ≈ 43 Wh) | late (50th voucher, ≈ 0.41 kWh) |
+    |---|---|---|
+    | +2 % | none ×3 | none ×2, merchant ×1 |
+    | +8 % | none ×3 | gateway ×2, merchant ×1 |
+    | +30 % | merchant ×3 | gateway ×3 |
+
+  - Live vouchers are 0.5 s apart, so "early"/"late" are ≈ 43 Wh / ≈ 0.41 kWh, not the local sweep's
+    ≈ 83 Wh / ≈ 1.4 kWh (2 s simulated ticks). +8 % early = ≈ 3.4 Wh < the merchant's ≈ 4.1 Wh allowance
+    there, hence accepted (local: refused at 83 Wh). +2 % late sits on the boundary: refused at +8,543 vs
+    ±8,194 mWh. +8 % late: the gateway bucket (≈ 38.5 k mWh left vs 40.5 k billed) and the merchant both refuse;
+    which one answers first depends on the bucket's few-percent margin.
+- Test suites at the same HEAD: `forge test` 75/75, pytest (gateway, merchant, device, shared, experiments) 278 passed.
+
+
+## Follow-up (2026-12-01, evening) — key deletion, F7, step-1 preparation
+- **V0 legacy merchant key deleted** (author's approval): the `MERCHANT_PRIVATE_KEY` line removed from the Pi's
+  `~/magis-v2/.env` (`sed -i`; no value printed). Verified: strict grep
+  `grep -rlE '^MERCHANT_PRIVATE_KEY=.+' ~/magis-v2 ~/magis --include='.env*'` prints nothing; no 64-hex string
+  in any `.env*` under either tree; `~/.bash_history` 0 lines naming the variable. `sed -i` does not
+  securely erase old SD-card blocks; the key was testnet-only and used only on the v2 contract.
+- **F7:** `scripts/setup_contracts_lib.sh` (forge-std v1.16.2 `bf647bd…`, OpenZeppelin v5.7.0 `cab1993…`,
+  tag + commit pinned) and `scripts/verify_build.py`. Fresh clone of HEAD + script: build ok, `forge test`
+  75/75, runtime bytecode IDENTICAL (immutables + metadata masked, 10,335 bytes) to the local build and to
+  the deployed `0xA389…6ad8` (read-only publicnode). Local `contracts/lib` ≠ the tags (`docs/ai_errors.md` #30).
+  README updated; replication guide `docs/replication.md`.
+- **Step 1 (truly default E2, V3 only) prepared, NOT run:** fresh channel `0x6AEfff48007D85e08dD0cD307003346b332b4E97`,
+  deposit 1e13 wei, open tx `0x2dce3bab…0e4d`, fee 3,960,214,066,086 wei (`experiments/results/e2_truedefault_channels.json`);
+  Pi overlay `~/magis/.env.e2.V3` now points at it (restore with `python experiments/e2_stack.py pi-config`).
+  Blocked: the governor needs password sudo on the Pi. V3 gateway stopped.
+- **Step 1 run — E2 in the TRULY default Pi configuration (V3 only):** 2026-12-01 20:57–21:00 UTC,
+  `python experiments/e2_run.py --wifi default --variants V3 --n 30 --batch 3 --seed 105 --allow-governor`
+  with `E2_CONFIG` pointing at `e2_truedefault_channels.json` (channel `0x6AEf…4E97`). Code: PC `5d28aa4` +
+  uncommitted analysis/doc files (column `commit` = `5d28aa4-dirty`; gateway code unchanged), Pi `62eee13`.
+  Pi governor `ondemand` on 4/4 cores, recorded per row in all 30 rows. **Correction:** it was `ondemand` because the Pi
+  had **rebooted at 20:50:57 UTC** (`uptime -s`; cause unknown, not initiated from this session), 6 min before the run;
+  `ondemand` is the boot default. The author's command to set it did not apply (the terminal wrapped it onto two
+  lines). So the condition is a fresh boot's defaults; the merchant service restarted with the boot
+  (`active` afterwards). WiFi power saving `enable` (nmcli 3), recorded per row in all 30 rows. Only the V3 gateway (:8013) running. Clock probe 20:57: Pi − PC +580.4 ms (min-RTT;
+  the PC clock drifted again; latency and components are single-clock).
+  - Data: `experiments/results/e2_truedefault_V3_20261201T205743Z-658765.csv` (renamed from e2_run's
+    `e2_default_V3_…` so it is not mistaken for the day's default run; `wifi_setting` column says `default`).
+  - **30/30 ok, 0 rejects.** latency_ms 950.0 ± 43.6 (median 942.4); signing 18.77 ± 3.58 (max 39.0);
+    `t_receipt_verify_ms` 32.20 ± 6.33 (max 58.5); network_ms median 14.3, p90 17.5, max 21.3, **0 spikes > 100 ms**
+    (first vouchers max 11.9); false `meter_mismatch` 0/10 first, 0/20 later. Stats: `experiments/analysis/v3_e2_*.csv`
+    rows `truedefault`.
+  - **Cost:** settle gas median 77,933; L1 data fee 2.04e13–2.50e13 wei per settle (≈ 15× the morning). Settle fees
+    697,905,107,481,687 wei (L1 683,672,327,481,687) + open 3,960,214,066,086 + deposit 1e13 (paid 2,132,478,600,000 of it).
+    Funder 12,578,490,285,899,240 → 11,866,624,964,351,467 wei (−7.12e14 ≈ 0.000712 ETH of the 0.001 budget;
+    `docs/ai_errors.md` #31).
+  - Restored afterwards: WiFi power saving `disable` (checked), `~/magis/.env.e2.*` back to `e2_channels.json`
+    (`e2_stack.py pi-config`), gateway stopped. Governor back to `performance` by the author
+    (first attempt wrapped; then via the helper `~/setgov.sh` on the Pi, not in the repo:
+    `ssh -t magis-pi sudo sh setgov.sh performance`), 4/4 cores confirmed.
+
+## Pi reboot before the truly-default session; direct WiFi ping test repeated (2026-12-01, evening, no ETH)
+- **Reboot:** the Pi booted at **20:50:57 UTC** (`uptime -s`), 6 min before the truly-default E2 session. Cause
+  unknown: the journal was not persistent, so the previous boot's log is gone. `vcgencmd get_throttled` = `0x0`
+  since boot (no under-voltage or thermal throttling flagged). The day's E2 signing distribution shows no sign of
+  throttling either: V3 controlled `signing_ms` 13.75 ± 0.21 (SD 0.57, max 15.0; `experiments/analysis/v3_e2_components.csv`).
+  **Persistent journal is now enabled on the Pi** (`/var/log/journal`), so a future reboot's cause can be read.
+- **Ping test, results-v1 method** (`docs/measurements.md`, "M5 controlled config", 2026-10-14): PC → Pi `wlan0`
+  (192.168.32.65), one Windows ping every 3 s, 10 per setting, power saving on, then off. Script
+  `experiments/ping_wifi.py` (checks the Pi's nmcli setting first); data
+  `experiments/results/ping_wifi_20261201T211117Z.csv`. 21:11–21:13 UTC; governor `performance`; after each
+  nmcli reconnect the link was given ≈ 10 s before pinging. Restored afterwards: power saving `disable`
+  (checked), governor `performance`.
+
+  | power saving | 10 pings, ms | > 100 ms |
+  |---|---|---|
+  | on (`enable`) | 177, 6, 109, 58, 5, 106, 6, 110, 5, 113 | 5/10 |
+  | off (`disable`) | 7, 7, 7, 6, 6, 6, 6, 8, 7, 7 | 0/10 |
+  | *v1, 2026-10-14, on* | *16, 7, 5, 6, 5, 447, 507, 505, 7, 479* | *4/10* |
+  | *v1, off* | *5, 6, 6, 5, 7, 7, 5, 6, 6, 5* | *0/10* |
+
+  The dozing radio reproduces (same share of slow replies), but the delays are ≈ 106–177 ms instead of
+  447–507 ms. No Pi kernel/firmware/NetworkManager/wpasupplicant update since 2026-09-20 (apt history), i.e.
+  none between v1 and today; the 5 GHz connection profile is the same. Not established: what changed (router
+  beacon/DTIM settings or firmware, RF environment).
+
+## First-request delay injection — where the merchant's 0.25 s allowance breaks (2026-12-01, 21:31–21:42 UTC)
+- **Code:** Pi `62eee13` + untracked `experiments/e2_delay.py` (sha256 prefix `82f3a257d445b97f`, same file as in
+  the repo); PC `5d28aa4` + uncommitted `experiments/e2_delay_run.py`. V3 gateway alone on :8013 (TLS, mTLS
+  merchant, receipts on), hold path only. Pi governor `performance`, WiFi power saving `disable` (checked before
+  every trial), eth0 unavailable. Clock probe 21:31: Pi − PC +371.3 ms (min-RTT; durations single-clock).
+- **Sudo:** the author added `/usr/sbin/tc` to the Pi's NOPASSWD list (`/etc/sudoers.d/090_magis-net`); verified
+  with a real netem add/remove after `sudo -k` (my first check was not valid, `docs/ai_errors.md` #33).
+- **Method:** per trial one session: `GET /channel` (primes the TLS connection and the gateway's `paid`), new
+  meter session, `tc qdisc replace dev wlan0 root netem delay <d>ms` → first held voucher → `tc qdisc del`
+  (back to `fq_codel`), then 2 more held vouchers 2 s apart. Netem delays every Pi egress packet while it is on,
+  so the first request reaches the gateway (and so the merchant) ≈ d late. **Independence:** the merchant's
+  state is in memory (`docs/decisions.md`) and was reset by the 20:50:57 UTC reboot, so each fresh trial used a
+  channel the merchant had not seen since (22 existing: 18 E4, E2 V1/V2/V3, smoke `0x69af…`; 37 opened here),
+  once. Order shuffled (seeds 106, 107). After every run `tc qdisc show dev wlan0` = `fq_codel` only (checked).
+- **Channels opened:** 37 on `0xA389…6ad8`, deposit 3e11 wei each (`experiments/results/e2_delay_channels.json`:
+  addresses, txs, fees, the oracle projection before each open). Cap 3e14 wei (fees + deposits), oracle
+  (`getL1FeeUpperBound`) read before each open. Fees 271,494,592,972,879 wei (L1 per open 4.93e12–6.90e12) +
+  deposits 1.11e13 = **282,594,592,972,879 wei (0.000283 ETH)**. Funder 11,866,624,964,351,467 →
+  11,584,030,371,378,588 wei (matches). No settle sent.
+- **Fresh trials** (`experiments/results/e2_delay_fresh_20261201T213145Z.csv`, `…T214007Z.csv`; summary
+  `experiments/analysis/v3_e2_delay.csv`, exact two-sided 95 % CI):
+
+  | delay | refused (`meter_mismatch`) | 95 % CI | first-voucher round trip, median |
+  |---|---|---|---|
+  | 0 ms | 0/10 | 0–31 % | 91 ms |
+  | 100 ms | 0/10 | 0–31 % | 352 ms |
+  | 200 ms | 0/10 | 0–31 % | 651 ms |
+  | 225 ms | 0/3 | 0–71 % | 721 ms |
+  | 250 ms | 0/3 | 0–71 % | 764 ms |
+  | 275 ms | 1/3 | 1–91 % | 808 ms |
+  | 300 ms | 8/10 | 44–97 % | 866 ms |
+  | 500 ms | 10/10 | 69–100 % | 1,265 ms |
+
+  Every refusal came at the **second** voucher; the first always matched (the merchant starts its window one tick
+  before the request it receives). Refused at 275/300 ms: shortfall 4,475–4,624 mWh vs allowed 4,364–4,372; at
+  500 ms 7,037–7,940 vs 4,389–4,404 (`v3_e2_delay_refusals.csv`). The allowance at the second voucher is
+  3,664 + 1.1 % of the session's ≈ 64 Wh ≈ 4.37 Wh, i.e. ≈ 0.30 s at the profile's max rate (14.66 Wh/s): the
+  measured break (onset 275 ms, 8/10 at 300 ms) is that, with the meters' ±0.5 % gains deciding cases near it.
+  The round trip grows ≈ 2.5–3× the injected delay because netem delays every egress packet (request
+  segments, ACKs, and the Pi merchant's reply to the gateway); only the request's arrival moves the anchor.
+- **Aged channel** (`experiments/results/e2_delay_aged_20261201T214148Z.csv`, `v3_e2_delay_aged.csv`): 10
+  sessions in a row at 300 ms on `0x6AEf…4E97` (merchant had its 10 truly-default sessions, channel total
+  ≈ 2.1 kWh). Sessions 1–6 accepted; **7–10 refused** at their second voucher: shortfall 28,770–29,395 mWh vs
+  allowed 27,220–28,131. Each accepted 300 ms session leaves ≈ 4.5 Wh of shortfall in the channel total (#15
+  design), while these 3-voucher sessions grow the 1.1 % allowance by only ≈ 0.3 Wh each; once refused, the
+  shortfall stays (the refused voucher is not committed) and the allowance creeps up ≈ 0.3 Wh per session.

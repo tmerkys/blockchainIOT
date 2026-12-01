@@ -1,0 +1,11 @@
+session,delay_ms,channel,outcomes,refused_at,shortfall_mwh,allowed_mwh,device_channel_total_mwh,first_rtt_ms,source
+1,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/accepted/accepted,,,,,873.31,e2_delay_aged_20261201T214148Z.csv
+2,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/accepted/accepted,,,,,859.768,e2_delay_aged_20261201T214148Z.csv
+3,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/accepted/accepted,,,,,859.273,e2_delay_aged_20261201T214148Z.csv
+4,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/accepted/accepted,,,,,861.684,e2_delay_aged_20261201T214148Z.csv
+5,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/accepted/accepted,,,,,858.504,e2_delay_aged_20261201T214148Z.csv
+6,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/accepted/accepted,,,,,862.088,e2_delay_aged_20261201T214148Z.csv
+7,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/meter_mismatch,2.0,29395.0,27220.0,2170860.0,859.782,e2_delay_aged_20261201T214148Z.csv
+8,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/meter_mismatch,2.0,29355.0,27525.0,2198549.0,859.133,e2_delay_aged_20261201T214148Z.csv
+9,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/meter_mismatch,2.0,28770.0,27835.0,2226166.0,861.295,e2_delay_aged_20261201T214148Z.csv
+10,300,0x6AEfff48007D85e08dD0cD307003346b332b4E97,accepted/meter_mismatch,2.0,29175.0,28131.0,2253413.0,853.995,e2_delay_aged_20261201T214148Z.csv

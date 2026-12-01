@@ -436,3 +436,32 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   sooner than one tick after its previous voucher would be refused. E2 batches on the same channel are
   tens of seconds apart, so E2 is unaffected; the live sweep waits a tick between trials. To state as a
   limitation.
+
+## Merchant state is in memory only — known limitation (author, 2026-12-01)
+- **Finding.** `merchant/service.py` keeps all per-channel state in a Python dict (`Merchant._chans`):
+  channel totals of finished sessions (`closed_dev`/`closed_mer`), the current session and its window
+  anchor (`last_seen`, `not_before`), the countersigned nonce, baseline and signature, and the set of
+  finished session ids. Nothing is written to disk. A merchant restart (service restart, crash, Pi
+  reboot) therefore forgets every channel.
+- **Seen on 2026-12-01:** the Pi rebooted at 20:50:57 UTC (cause unknown) and the merchant restarted
+  with it. Every v3 channel it had served became "new" to it again. That is also what makes the
+  delay-injection trials possible without opening new channels, which shows the effect plainly.
+- **Consequences:**
+  1. **The cross-session collusion bound (#15) resets.** The bound holds per channel only while the
+     merchant remembers the channel. After a restart, accepted over-claims start a fresh allowance.
+     A colluding device + gateway that can trigger restarts regains ≈ 3.66 Wh + 1.1 % per restart.
+  2. **The allowance resets** to its small fresh-channel value. On an aged channel that makes the
+     merchant *stricter* (a channel-total allowance of tens of Wh drops to ≈ 3.66 Wh + 1.1 % of the
+     new session), so honest timing noise is more likely to be refused right after a restart.
+  3. **Session windows and `session_reused` protection reset.** A pre-restart session id could be
+     reused, and the "not before the last countersign" window rule has no history.
+  4. **Nonce / resubmission memory resets.** A held voucher resent with `close` after a restart
+     gets a new reading instead of the stored signature. This is harmless for funds (the contract
+     enforces nonce and monotonicity), but it can now be refused.
+- **Fix (not implemented):** persist `_Chan` per channel in SQLite under `/etc/magis-merchant` or
+  `/var/lib/magis-merchant` (owner `merchant`, 600), written in the same transaction as each
+  countersign (write-ahead), and loaded at startup. The meter's per-session state (gain, session
+  start) must be persisted with it, or a restart mid-session must end the session explicitly.
+  Alternative: rebuild channel totals from the chain (`paid`) on startup. That is insufficient,
+  because held vouchers never reach the chain.
+- **Thesis:** a limitation of the prototype (`docs/report_v3.md`, section 9), not of the design.

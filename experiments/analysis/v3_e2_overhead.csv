@@ -1,0 +1,9 @@
+wifi,kind,quantity,estimate,ci_low,ci_high,ci95_half,df
+controlled,component estimate,inside latency_ms: merchant_ms(V3) - cpu_countersign_ms(V0),12.211,10.521,13.900,1.689,29.083
+controlled,component estimate,post-t4 work added: + receipt_sign_ms(E3),17.303,15.613,18.993,1.690,29.151
+controlled,component estimate,until the device knows: + receipt_sign_ms(E3) + t_receipt_verify_ms(V3),36.908,35.213,38.603,1.695,29.529
+controlled,end-to-end Welch,latency_ms(V3) - latency_ms(V0),-10.516,-61.515,40.483,50.999,57.222
+default,component estimate,inside latency_ms: merchant_ms(V3) - cpu_countersign_ms(V0),10.973,10.569,11.378,0.404,30.854
+default,component estimate,post-t4 work added: + receipt_sign_ms(E3),16.066,15.658,16.474,0.408,32.108
+default,component estimate,until the device knows: + receipt_sign_ms(E3) + t_receipt_verify_ms(V3),35.736,35.312,36.160,0.424,38.120
+default,end-to-end Welch,latency_ms(V3) - latency_ms(V0),16.446,-40.400,73.291,56.846,51.565
