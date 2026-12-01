@@ -77,6 +77,7 @@ class ServiceProfile:
     service_ref_scheme: str
     simulator: Simulator
     timing_slack_s: float
+    burst_capacity_s: float
     window: Window | None
     first_signer: str
 
@@ -106,6 +107,11 @@ class ServiceProfile:
         network jitter)."""
         return self.simulator.tick_seconds + self.timing_slack_s
 
+    @property
+    def capacity_units(self) -> float:
+        """Token-bucket cap: `burst_capacity_s` of max-rate energy (F2 fix)."""
+        return self.max_units_per_second * self.burst_capacity_s
+
     def max_units(self, elapsed_s: float) -> int:
         return math.ceil(self.max_units_per_second * (max(elapsed_s, 0.0) + self.slack_s))
 
@@ -126,6 +132,10 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         raise ValueError(f"profile {pid}: price must be >= 1 wei per unit")
     if raw["service_ref"] not in SERVICE_REF_SCHEMES:
         raise ValueError(f"profile {pid}: unknown service_ref scheme {raw['service_ref']!r}")
+    burst = float(raw.get("burst_capacity_s", 30.0))
+    slack = simulator.tick_seconds + float(raw.get("timing_slack_s", 1.0))
+    if burst < slack:
+        raise ValueError(f"profile {pid}: burst_capacity_s {burst} < slack {slack} (first tick would never fit)")
     win = raw.get("max_amount_per_window")
     window = Window(float(win["window_s"]), int(win["max_wei"])) if win else None
     if raw.get("first_signer") not in ("buyer", "seller"):
@@ -133,7 +143,7 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
     return ServiceProfile(
         id=pid, unit=raw["unit"], units_per_display_unit=int(raw["units_per_display_unit"]),
         price_wei=wei, price_per_units=per, service_ref_scheme=raw["service_ref"],
-        simulator=simulator, timing_slack_s=float(raw.get("timing_slack_s", 1.0)),
+        simulator=simulator, timing_slack_s=float(raw.get("timing_slack_s", 1.0)), burst_capacity_s=burst,
         window=window, first_signer=raw["first_signer"],
     )
 

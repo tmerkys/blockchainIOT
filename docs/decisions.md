@@ -114,9 +114,18 @@ load runs billing a nominal 2 s per tick.
     would let a lying device hide billing in it.
   - A session's baseline (`cumulativeAmount − price(units)`) must lie between that first-seen `paid`
     and the last amount the gateway accepted, so a session cannot start ahead of the channel.
-  - **Known limit:** the allowance accrues while a channel sits idle. A channel first seen an hour ago
-    may bill up to an hour's worth at once. Bounding bursts after idle is what `max_amount_per_window`
-    is for (implemented and tested; null for ev_charging).
+  - **Fixed (2026-12-01): idle allowance is capped by a token bucket.** The first F2 version allowed
+    `max rate × (elapsed + slack)` in total, so a channel first seen an hour ago could bill an hour's
+    worth at once. Now each channel has a bucket that starts with `slack_s` of max-rate energy, refills
+    at the physical maximum rate and is capped at `burst_capacity_s` (profile setting, 30 s for both
+    ev profiles, derived like A as 30 s × `max_units_per_second`). Refill uses the cumulative
+    min(device span, gateway span) since first sight, credited once. Per-voucher deltas would lose up
+    to 1 s per tick on whole-second timestamps and starve an honest device at the maximum rate.
+    Tests: `test_idle_then_burst_is_rejected`,
+    `test_burst_just_over_the_cap_is_rejected_and_just_under_is_accepted` (both fail with the cap
+    removed), `test_honest_max_rate_charging_after_long_idle_is_accepted`,
+    `test_honest_new_session_after_idle_is_accepted`. `max_amount_per_window` stays available as a
+    separate budget (null for ev_charging).
   - Policy state is in gateway memory. A restart makes the check stricter (the next voucher counts as
     the channel's first), so held, unsettled vouchers from before a restart will be rejected.
 - **C — hold path.** `POST /voucher` with `hold: true`: the gateway verifies the device signature, runs

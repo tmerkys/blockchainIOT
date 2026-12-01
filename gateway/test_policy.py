@@ -250,3 +250,61 @@ def test_rejection_leaves_state_untouched():
 def test_profiles_file_loads_and_every_price_is_at_least_one_wei_per_unit():
     for p in load_profiles().values():
         assert p.amount(1) >= 1
+
+
+# --- token bucket (F2 fix: idle allowance is capped) ----------------------------------
+
+HOUR = 3600
+
+
+def _idle_hour(pol, dev):
+    """One honest tick, then the channel sits idle for an hour (both clocks agree)."""
+    v, f = dev.voucher(TICK_MAX_UNITS, T0)
+    pol.admit(v, f, "ev_charging", G0)
+    return T0 + HOUR, G0 + HOUR
+
+
+def test_idle_then_burst_is_rejected():
+    """Idle an hour, then bill 10 minutes of max-rate energy in one voucher. Without a
+    cap the hour of idle allowance would cover it; with the 30 s cap it cannot."""
+    pol, dev = policy(), Dev()
+    ts, g = _idle_hour(pol, dev)
+    ten_minutes = int(EV.max_units_per_second * 600)
+    v, f = dev.voucher(ten_minutes, ts)
+    assert code(lambda: pol.admit(v, f, "ev_charging", g)) == IMPLAUSIBLE_RATE
+
+
+def test_burst_just_over_the_cap_is_rejected_and_just_under_is_accepted():
+    cap = EV.capacity_units
+    pol, dev = policy(), Dev()
+    ts, g = _idle_hour(pol, dev)
+    v, f = dev.voucher(int(cap * 1.02), ts)
+    with pytest.raises(PolicyRejected):
+        pol.admit(v, f, "ev_charging", g)
+    pol2, dev2 = policy(), Dev()
+    ts, g = _idle_hour(pol2, dev2)
+    v, f = dev2.voucher(int(cap * 0.98), ts)
+    pol2.admit(v, f, "ev_charging", g)
+
+
+def test_honest_max_rate_charging_after_long_idle_is_accepted():
+    """After an idle hour the device resumes at the physical maximum for 200 ticks."""
+    pol, dev = policy(), Dev()
+    ts, g = _idle_hour(pol, dev)
+    for k in range(200):
+        v, f = dev.voucher(TICK_MAX_UNITS, ts + 2 * k)
+        pol.admit(v, f, "ev_charging", g + 2.0 * k)
+
+
+def test_honest_new_session_after_idle_is_accepted():
+    pol, dev = policy(), Dev()
+    ts, g = _idle_hour(pol, dev)
+    dev.new_session("after-idle", dev.baseline + EV.amount(dev.units))
+    for k in range(50):
+        v, f = dev.voucher(TICK_MAX_UNITS, ts + 2 * k)
+        pol.admit(v, f, "ev_charging", g + 2.0 * k)
+
+
+def test_burst_capacity_is_a_profile_setting():
+    assert EV.burst_capacity_s == 30.0
+    assert EV.capacity_units == pytest.approx(EV.max_units_per_second * 30.0)
