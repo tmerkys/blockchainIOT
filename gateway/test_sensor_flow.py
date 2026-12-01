@@ -176,3 +176,18 @@ def test_readings_faster_than_the_sampling_rate_are_refused_once_the_bucket_is_s
     channel, so refusal comes after a few seconds, not on the first voucher (burst, as for toll)."""
     t = _drive(1.0, 600)
     assert t is not None and 1.0 <= t <= 10.0, t
+
+
+def test_gateway_restart_with_a_pending_offer_fails_closed(rig):
+    """Author's decision: a gateway restart must NOT unblock a channel. The new gateway has
+    no relay record, so it cannot report the pending offer accepted; the sensor refuses
+    (`unpaid_offer`) and the channel needs a new one. Otherwise a gateway colluding with the
+    buyer could restart to get free readings."""
+    rig.buyer.buy(rig.t, hold=True)  # reading 1 paid; the sensor now holds offer 1 as pending until told
+    restarted = Relayer(config=rig.relayer.config)  # same config, empty memory
+    restarted.policy._paid_of = lambda ch: 0
+    restarted.merchant = rig.relayer.merchant
+    t2 = HttpTransport("http://testserver", session=TestClient(gateway_app(restarted)))
+    with pytest.raises(GatewayError) as exc:
+        t2.request_offer(rig.buyer.offer_request())
+    assert exc.value.status == 422 and exc.value.body["code"] == "unpaid_offer"

@@ -569,9 +569,15 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
     loss is exactly one reading per channel; paying offer n late reopens the channel.
   - **Residual risk (thesis limitations):** (1) one reading per channel is always at risk; (2) a gateway
     colluding with the buyer can report an acceptance that never happened, so the bound then relies on the
-    gateway; (3) the relay record and the sensor's state are in memory: after a gateway restart a channel with
-    a pending offer is refused (`unpaid_offer`) until a new channel is opened; a sensor restart forgets the
-    pending offer (one more reading at risk per restart), the same class of limitation as the merchant's.
+    gateway; (3) the relay record and the sensor's state are in memory only (see the restart rule below).
+  - **Restarts fail closed (author's decision).** Gateway and sensor state is memory-only. A gateway restart
+    must NOT unblock a channel: the restarted gateway has no relay record, cannot report the pending offer as
+    accepted, and the sensor refuses with `unpaid_offer`, so **a gateway restart with a pending offer requires a
+    new channel** (`gateway/test_sensor_flow.py::test_gateway_restart_with_a_pending_offer_fails_closed`).
+    Otherwise a gateway colluding with the buyer could restart to get free readings. In this implementation the
+    sensor keeps its last offer pending until the next `/offer` reports it, so in practice any gateway restart
+    ends the channel. **A sensor restart puts at most one more reading at risk** (it forgets its pending offer).
+    Thesis limitation.
 - **Buyer checks before countersigning** (`device/buyer.py`; any failure: no signature, nothing sent, state
   not advanced): `sigReading` and `sigMerchant` recover to the sensor address pinned in the buyer's env
   (`SENSOR_ADDRESS`, never from the response) → `bad_sensor_signature`; `readingHash = keccak256(reading text)`
