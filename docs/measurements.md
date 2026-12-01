@@ -1271,3 +1271,14 @@ Sepolia.
   (`docs/ai_errors.md` #12).
 - The merchant's nonces from attempt 1 persist in the running service (it was not restarted), so later
   attempts started the device above them (`NONCE_FLOOR`).
+
+## Independent on-chain check of smoke test v3-S1 (`scripts/verify_onchain.py`, 2026-12-01)
+- Read-only. Code: F5 working tree on top of `b8130df`. Independent RPC: Alchemy
+  (`BASE_SEPOLIA_DEDICATED_RPC_URL`, host `base-sepolia.g.alchemy.com`); the CSV rows were settled
+  through publicnode.
+- `experiments/results/v3_smoke/v3smoke_base-sepolia_wifi_20261201T114419Z-e1f646.csv`:
+  **10/10 settled rows confirmed**. For each: the tx mined with status 1 to `0xA389…6ad8`, its
+  `Settled` event carries the CSV's channel, nonce and cumulativeAmount, and the channel's `paid`
+  ≥ the claim.
+- Negative control: the last row's tx with a claimed amount 1 wei higher (756,233,800,001) →
+  MISMATCH on both the `Settled` event and `paid` (756,233,800,000).

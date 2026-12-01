@@ -226,6 +226,10 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(
             f"  channel's device is {state['device']}, this Pi is {account.address}"
         )
+    from receipt import check_pinned_against_channel, pinned_gateway, verify_receipt
+
+    pinned = pinned_gateway(env)  # v3 F5: the gateway address the device trusts
+    check_pinned_against_channel(pinned, state)
     print(
         f"  channel state    paid {int(state['paid']):,} wei, nonce {state['nonce']}, "
         f"deposit {int(state['deposit']):,} wei"
@@ -259,10 +263,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n  accepted but not submitted: {result.get('reason')}")
         return 1
 
+    rc = verify_receipt(result, signed.voucher, gateway=pinned, chain_id=config.chain_id,
+                        verifying_contract=config.verifying_contract)
     print("\n=== 4. results ===================================================")
     assert transport.last_marks is not None  # send() returned, so it stamped
     report(result, signed, transport.last_marks)
-    return 0
+    print(f"  signed receipt   {rc.status} ({rc.ms:.3f} ms){'  ' + rc.reason if rc.reason else ''}")
+    return 0 if rc.ok else 2  # v3 F5: unconfirmed tick
 
 
 if __name__ == "__main__":

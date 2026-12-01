@@ -100,6 +100,8 @@ RECORD_COLUMNS = [
     "profile", "merchant_location", "merchant_ms",
     # v3 F4: device link mode, one handshake (first run), merchant link mode
     "tls", "tls_handshake_ms", "merchant_tls",
+    # v3 F5: signed-response check + its cost; refusal code
+    "receipt", "t_receipt_verify_ms", "reject_code",
     # device/run_load.py additions
     "device", "deviceAddress", "channel", "closed",
     "failure", "txNonce", "nonceEpoch", "inflight", "gapBehind", "nonceResyncs",

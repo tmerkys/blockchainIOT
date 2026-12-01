@@ -53,6 +53,8 @@ from run_batch import (  # noqa: E402
     build_record,
     classify,
     route_iface,
+    ReceiptGuard,
+    reject_code_of,
 )
 from run_tick import ENV_FILE, load_env  # noqa: E402
 from transport.http_client import GatewayError, HttpTransport  # noqa: E402
@@ -117,6 +119,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"channel {config.channel} is missing or closed")
     if str(state.get("device", "")).lower() != account.address.lower():
         raise SystemExit(f"channel {config.channel} names another device")
+    guard = ReceiptGuard(dict(os.environ), config, state)  # v3 F5
     agent = DeviceAgent(account=account, config=config, transport=transport)
     agent.resume_from(paid=int(state["paid"]), nonce=int(state["nonce"]))
 
@@ -143,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(rng.uniform(args.gap_min, args.gap_max))
         close = args.close_last and run == args.n
         iface = route_iface(gateway_host) if args.expect_iface else None
-        signed = marks = result = None
+        signed = marks = result = rc = reject_code = None
         error = None
         cpu: dict[str, int | None] = {}
         if args.expect_iface and iface != args.expect_iface:
@@ -157,7 +160,9 @@ def main(argv: list[str] | None = None) -> int:
                 cpu["sign"] = time.process_time_ns() - c0
                 result = transport.send(signed, close=close)
                 status = status_of(result)
+                status, rc = guard.check(result, signed, status)  # v3 F5
             except GatewayError as exc:
+                reject_code = reject_code_of(exc)
                 body = exc.body if isinstance(exc.body, dict) else {}
                 if body.get("failure"):
                     # Accepted, then the transaction failed: the pipelining
@@ -183,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             status=status, error=error, cpu=cpu, profile=config.profile_id,
             tls=transport.tls,
             tls_handshake_ms=(transport.tls_handshake or {}).get("tlsMs") if run == 1 else None,
+            receipt=rc, reject_code=reject_code,
         )
         record["device"] = args.device_index
         record["deviceAddress"] = account.address

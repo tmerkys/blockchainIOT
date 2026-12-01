@@ -126,7 +126,8 @@ holds the API key. Filled from `/health` when a failed run got no reply."""
 RECORD_COLUMNS = RECORD_COLUMNS + RPC_RECORD_COLUMNS
 # --- end exp/rpc --------------------------------------------------------------
 RECORD_COLUMNS = RECORD_COLUMNS + ["profile", "merchant_location", "merchant_ms",
-                                   "tls", "tls_handshake_ms", "merchant_tls"]  # v3 F4
+                                   "tls", "tls_handshake_ms", "merchant_tls",  # v3 F4
+                                   "receipt", "t_receipt_verify_ms", "reject_code"]  # v3 F5
 """v3 F2-E: service profile id per row; F3: where the merchant countersigned and the
 gateway->merchant round trip. Earlier CSVs lack them (v2: merchant on the device)."""
 

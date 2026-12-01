@@ -38,7 +38,7 @@ from gateway.merchant_client import MerchantClient, MerchantUnavailable
 from gateway.policy import PolicyRejected, ServicePolicy
 from shared.profiles import DEFAULT_PROFILE, get_profile
 from shared.rpc import redact, rpc_host
-from shared.voucher import Voucher
+from shared.voucher import Voucher, sign_receipt
 
 log = logging.getLogger(__name__)
 
@@ -347,6 +347,14 @@ class RelayResult(BaseModel):
     """v3 F3: gateway -> merchant countersign round trip (ms, gateway clock)."""
     merchantTls: str | None = None
     """v3 F4: the gateway -> merchant link: "off" | "tls" | "mtls"."""
+    # --- v3 F5: signed response -------------------------------------------------
+    receipt: dict[str, Any] | None = None
+    """SettlementReceipt {channel, nonce, cumulativeAmount, txHash, chainId}: present only for
+    a held voucher (txHash = 0) or a settlement that mined successfully."""
+    receiptSig: str | None = None
+    """The gateway key's EIP-712 signature over `receipt` (shared/voucher.py)."""
+    receiptSignMs: float | None = None
+    """Gateway CPU time to sign it (E5)."""
 
     channel: str
     nonce: int
@@ -486,16 +494,38 @@ class Relayer:
         return bytes(sig), {"merchantLocation": info.get("location"), "merchantMs": round(ms, 3),
                             "merchantTls": self.merchant.tls}
 
+    def _attach_receipt(self, result: Any) -> Any:
+        """v3 F5: sign what the gateway asserts — this voucher was held (txHash 0) or this
+        transaction settled it. Nothing is signed for a revert, a failure or calldata-only
+        mode: the device then records the tick as unconfirmed."""
+        settled = bool(result.submitted) and not result.reason and not getattr(result, "failure", None)
+        if self._account is None or not result.accepted or not (result.held or settled):
+            return result
+        tx_hash = result.txHash if settled else None
+        receipt = {
+            "channel": to_checksum_address(result.channel), "nonce": int(result.nonce),
+            "cumulativeAmount": int(result.cumulativeAmount),
+            "txHash": HexBytes(tx_hash).to_0x_hex() if tx_hash else "0x" + "00" * 32,
+            "chainId": int(self.config.chain_id),
+        }
+        started = time.perf_counter()
+        sig = sign_receipt(self._account, channel=receipt["channel"], nonce=receipt["nonce"],
+                           cumulative_amount=receipt["cumulativeAmount"], tx_hash=receipt["txHash"],
+                           chain_id=receipt["chainId"], verifying_contract=self.config.payment_channel)
+        result.receiptSignMs = round((time.perf_counter() - started) * 1000, 3)
+        result.receipt, result.receiptSig = receipt, HexBytes(sig).to_0x_hex()
+        return result
+
     def _held(self, voucher: Voucher, device: str, profile: str | None, cls: type, **marks: Any) -> Any:
-        """Result for the hold path: no gateway signature, no calldata, no tx."""
-        return cls(
+        """Result for the hold path: no transaction; a signed receipt (txHash 0)."""
+        return self._attach_receipt(cls(
             accepted=True, submitted=False, held=True, reason="held", profile=profile,
             channel=voucher.channel, nonce=voucher.nonce,
             cumulativeAmount=voucher.cumulativeAmount,
             serviceRef=HexBytes(voucher.serviceRef).to_0x_hex(),
             device=device, gateway=self.gateway_address, calldata="",
             rpcHost=self.rpc_host, **marks,
-        )
+        ))
 
     @property
     def rpc_host(self) -> str | None:
@@ -830,7 +860,7 @@ class Relayer:
             profile=checked,
             **mfields,
         )
-        return self._submit(tx, result)
+        return self._attach_receipt(self._submit(tx, result))
 
     # --- pipelining (exp/concurrency; GATEWAY_PIPELINE=1, off by default) ----
     #
@@ -927,7 +957,7 @@ class Relayer:
             profile=checked,
             **mfields,
         )
-        return self._submit_pipelined(tx, result)
+        return self._attach_receipt(self._submit_pipelined(tx, result))
 
     def _fail(self, result: PipelinedResult, failure: str, detail: str) -> PipelinedResult:
         result.failure = failure

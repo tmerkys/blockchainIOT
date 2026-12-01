@@ -205,3 +205,62 @@ def sign_open_terms(
         verifying_contract=verifying_contract,
     )
     return HexBytes(account.sign_typed_data(full_message=typed).signature)
+
+
+# --- SettlementReceipt: the gateway's signed answer (v3, F5) ----------------------
+#
+#     SettlementReceipt(address channel,uint256 nonce,uint256 cumulativeAmount,
+#                       bytes32 txHash,uint256 chainId)
+#
+# Signed by the gateway's key under the same EIP-712 domain as vouchers (a different
+# typehash, so a receipt signature can never pass as a voucher signature). txHash is
+# zero for a voucher accepted on the hold path (no transaction). The device checks
+# the signer against the gateway address pinned in its own config, so a third party
+# on the network cannot forge "settled". It does NOT protect against the gateway
+# itself lying; scripts/verify_onchain.py is the independent check for that.
+
+RECEIPT_TYPES: dict[str, list[dict[str, str]]] = {
+    "EIP712Domain": VOUCHER_TYPES["EIP712Domain"],
+    "SettlementReceipt": [
+        {"name": "channel", "type": "address"},
+        {"name": "nonce", "type": "uint256"},
+        {"name": "cumulativeAmount", "type": "uint256"},
+        {"name": "txHash", "type": "bytes32"},
+        {"name": "chainId", "type": "uint256"},
+    ],
+}
+
+ZERO_TX_HASH = "0x" + "00" * 32
+
+
+def receipt_typed_data(
+    *, channel: str, nonce: int, cumulative_amount: int, tx_hash: str | bytes | None,
+    chain_id: int, verifying_contract: str,
+) -> dict[str, Any]:
+    tx = HexBytes(tx_hash or ZERO_TX_HASH)
+    if len(tx) != 32:
+        raise ValueError("txHash must be 32 bytes")
+    return {
+        "types": RECEIPT_TYPES,
+        "primaryType": "SettlementReceipt",
+        "domain": {
+            "name": DOMAIN_NAME, "version": DOMAIN_VERSION, "chainId": chain_id,
+            "verifyingContract": to_checksum_address(verifying_contract),
+        },
+        "message": {
+            "channel": to_checksum_address(channel), "nonce": int(nonce),
+            "cumulativeAmount": int(cumulative_amount), "txHash": bytes(tx), "chainId": int(chain_id),
+        },
+    }
+
+
+def sign_receipt(account: Any, **fields: Any) -> HexBytes:
+    return HexBytes(account.sign_typed_data(full_message=receipt_typed_data(**fields)).signature)
+
+
+def recover_receipt_signer(signature: str | bytes, **fields: Any) -> str:
+    from eth_account import Account
+    from eth_account.messages import encode_typed_data
+
+    return Account.recover_message(encode_typed_data(full_message=receipt_typed_data(**fields)),
+                                   signature=HexBytes(signature))

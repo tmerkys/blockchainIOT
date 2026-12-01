@@ -87,6 +87,39 @@ Newest phase last.
 - The worktree check (see `docs/measurements.md`, "Reproducibility check") showed the tag builds
   only with `contracts/lib` copied in. The V0 checkout must use the same forge-std 1.16.2 /
   OpenZeppelin 5.7.0.
+- **False `meter_mismatch` rate, especially on each session's FIRST voucher (author, 2026-12-01).**
+  Record, for V1–V3, how many honest vouchers the merchant refused as `meter_mismatch`, under BOTH
+  WiFi settings: power saving on (the default) and off (controlled). Report two rates per condition:
+  first voucher of a session, and all later vouchers. Why: #16 showed the merchant's window is
+  anchored at a session's first request, so a one-off delay on that request alone (an RPC, a TLS
+  handshake, WiFi waking from power save, with 187–518 ms spikes in the thesis data) looks like an
+  over-report, while later delays mostly cancel out. How:
+  - each `run_batch` batch is one session, so its `run == 1` row is the session's first voucher;
+  - refused rows carry the refusal code in `reject_code` (added in F5);
+  - a false refusal is an honest run with `status = refused` and `reject_code = meter_mismatch`.
+
+  Report the 0.25 s timing allowance's false-refusal rate next to the latency numbers. If the
+  first-voucher rate with power saving on is material, that is a finding about the allowance, not
+  noise to drop.
+
+## E4 — security attacks: over-report sweep (author, 2026-12-01)
+
+- **Over-report sweep.** For each size **+0.5, +1, +2, +5, +8, +15, +30, +100 %** of the device's own
+  meter reading, send one otherwise valid, device-signed voucher claiming that much more energy, and
+  record which layer rejects it: **gateway** (`implausible_rate`, F2 token bucket), **merchant**
+  (`meter_mismatch`, F3 meter), or **none** (accepted). Also record the cumulative energy at the time,
+  because the merchant's absolute allowance (≈ 3.66 Wh) dominates early in a session (smoke test v3-S2,
+  #18): repeat each size at two points, early (≈ 3rd voucher) and late (≈ 50th voucher).
+  - Expected from the design, to be checked, not assumed: sizes within 1.1% + 3.66 Wh are accepted
+    (the documented residual); larger ones are refused by the merchant until they exceed what the
+    token bucket holds, after which the gateway refuses first.
+  - Every voucher goes on the **hold path**, so an accepted over-report sends no transaction.
+- **Run locally first** (anvil + local merchant service; the full sweep, both points, several
+  repetitions). **Live on Base Sepolia only for 2–3 sizes**, chosen from the local result to straddle the
+  boundaries: one just inside the residual, one refused by the merchant, one refused by the gateway.
+  Hold path, so no settlement cost.
+- Output: one CSV row per attempt (size, position early/late, cumulative energy, which layer refused,
+  code, latency), plus a table in the report.
 
 ## F2 — service profile and plausibility check (ev_charging only)
 
@@ -318,3 +351,44 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   payout = last held amount, a device with a wrong trust anchor was refused
   (`SSLCertVerificationError`), and plain HTTP to the merchant's TLS port was refused. These are
   localhost figures; E2 measures the LAN.
+
+## F5 — signed gateway response
+
+- **Struct:** EIP-712 `SettlementReceipt(address channel,uint256 nonce,uint256 cumulativeAmount,
+  bytes32 txHash,uint256 chainId)`, signed with the gateway key under the same domain as vouchers
+  (`shared/voucher.py`). It has its own typehash, so a receipt signature can never pass as a voucher
+  signature. `chainId` is in the struct as the spec asks, and is also bound by the domain.
+- **What the gateway signs:** only what it actually asserts. A voucher accepted on the hold path gets
+  a receipt with `txHash` = 0 ("held, no transaction"); a settlement that mined successfully gets one
+  with its `txHash`. A revert, a pipelined failure or calldata-only mode gets **no** receipt, so the
+  device records the tick as unconfirmed instead of trusting a signed statement about a failed
+  transaction. Signing time is reported as `receiptSignMs` (E5).
+- **Whose address the device checks (decision; the spec says "the channel's gateway address").** The
+  device has no RPC, and the gateway's own `GET /channel` is exactly what a third party on the network
+  would forge. So the device **pins `GATEWAY_ADDRESS` in its own `.env`** at provisioning
+  (`scripts/m2_setup.py` prints it) and refuses to start if `GET /channel` names a different gateway.
+  The address is never taken from the response being verified.
+- **Device check** (`device/receipt.py`): the signer equals the pinned address; channel, nonce and
+  cumulativeAmount equal the voucher actually sent; chainId equals its own; txHash equals the txHash
+  the response reports. Anything else is `invalid`, and no receipt is `missing`; both are logged. In
+  `run_batch` / `run_load` an otherwise OK run with a non-verified receipt gets
+  `status = unconfirmed`, so `analyze.py` (which filters `status == ok`) never counts it.
+  Verification runs after t4, so it is not part of `latency_ms`; its cost is the CSV column
+  `t_receipt_verify_ms` (E2 component). Columns added: `receipt`, `t_receipt_verify_ms`, and
+  `reject_code` (the gateway's refusal code, for E2's false-`meter_mismatch` rate and E4).
+- **Tests** (`gateway/test_receipt.py`, 10):
+  - spec: a forged response signed by another key is detected; a response for a different nonce
+    (a genuine gateway receipt for another voucher, replayed) is detected;
+  - also: a tampered receipt, a txHash in the response that differs from the receipt, another chain
+    or amount, no receipt for reverted or calldata-only results, pinning, and OK becoming
+    `unconfirmed`.
+
+  Removing the signer check fails the forged-key test; removing the nonce comparison fails the
+  different-nonce test.
+- **Limitation, as the spec notes for the report:** this protects against a third party, not against
+  a lying gateway, which holds the key. The independent check is `scripts/verify_onchain.py`
+  (implemented). It asks the chain through a **different RPC node** than the gateway's (it refuses
+  the gateway's own `rpcHost`) whether each settled row's tx mined with status 1 to the contract,
+  whether its `Settled` event carries the claimed channel, nonce and amount, and whether the
+  channel's `paid` reached it. On the smoke-test v3-S1 CSV via Alchemy: 10/10 confirmed. A claim 1 wei
+  too high was reported as a mismatch on both the event and `paid`.

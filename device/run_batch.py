@@ -88,6 +88,7 @@ STATUS_REFUSED = "refused"  # gateway answered non-200
 STATUS_UNREACHABLE = "unreachable"  # no answer at all, incl. timeout
 STATUS_WRONG_IFACE = "wrong_iface"  # route left by the wrong device; not attempted
 STATUS_ERROR = "error"  # anything else on the device side
+STATUS_UNCONFIRMED = "unconfirmed"  # v3 F5: settled per the gateway, but its signed receipt failed
 
 _ROUTE_DEV = re.compile(r"\bdev\s+(\S+)")
 
@@ -116,6 +117,34 @@ def classify(result: dict[str, Any]) -> str:
     return STATUS_OK
 
 
+class ReceiptGuard:
+    """v3 F5: verify every gateway answer against the gateway address pinned in the
+    device's own config. An OK result whose receipt is missing or invalid becomes
+    STATUS_UNCONFIRMED (logged by device/receipt.py)."""
+
+    def __init__(self, env: dict[str, str], config: Any, state: dict[str, Any]) -> None:
+        from receipt import check_pinned_against_channel, pinned_gateway
+
+        self.gateway = pinned_gateway(env)
+        check_pinned_against_channel(self.gateway, state)
+        self.config = config
+
+    def check(self, result: dict[str, Any], signed: Any, status: str) -> tuple[str, Any]:
+        from receipt import verify_receipt
+
+        rc = verify_receipt(result, signed.voucher, gateway=self.gateway, chain_id=self.config.chain_id,
+                            verifying_contract=self.config.verifying_contract)
+        if status == STATUS_OK and not rc.ok:
+            status = STATUS_UNCONFIRMED
+        return status, rc
+
+
+def reject_code_of(exc: Any) -> str | None:
+    """The gateway's machine-readable refusal code (F2/F3), e.g. meter_mismatch."""
+    body = getattr(exc, "body", None)
+    return body.get("code") if isinstance(body, dict) else None
+
+
 def build_record(
     *,
     run: int,
@@ -129,6 +158,8 @@ def build_record(
     profile: str | None = None,
     tls: str | None = None,
     tls_handshake_ms: float | None = None,
+    receipt: Any = None,
+    reject_code: str | None = None,
 ) -> dict[str, Any]:
     """Flatten one run into the record the laptop writes as a CSV row.
 
@@ -199,6 +230,11 @@ def build_record(
         "tls": tls,
         "tls_handshake_ms": tls_handshake_ms,
         "merchant_tls": result.get("merchantTls"),
+        # v3 F5: signed-response check (verified / invalid / missing) and its cost;
+        # the gateway's refusal code for a refused run (E2/E4 count these).
+        "receipt": receipt.status if receipt is not None else None,
+        "t_receipt_verify_ms": receipt.ms if receipt is not None else None,
+        "reject_code": reject_code,
     }
 
 
@@ -262,6 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     state = transport.channel_state(config.channel)
     if not state.get("exists") or state.get("closed"):
         raise SystemExit(f"channel {config.channel} is missing or closed; open a new one")
+    guard = ReceiptGuard(env, config, state)  # v3 F5: pinned GATEWAY_ADDRESS, checked vs the channel
     agent = DeviceAgent(account=account, config=config, transport=transport)
     agent.resume_from(paid=int(state["paid"]), nonce=int(state["nonce"]))
 
@@ -282,7 +319,7 @@ def main(argv: list[str] | None = None) -> int:
             time.sleep(rng.uniform(args.gap_min, args.gap_max))
 
         iface = route_iface(gateway_host)
-        signed = marks = result = None
+        signed = marks = result = rc = reject_code = None
         error = None
         cpu: dict[str, int | None] = {}
         if args.expect_iface and iface != args.expect_iface:
@@ -296,9 +333,11 @@ def main(argv: list[str] | None = None) -> int:
                 cpu["sign"] = time.process_time_ns() - c0
                 result = transport.send(signed)
                 status = classify(result)
+                status, rc = guard.check(result, signed, status)  # after t4: not in latency_ms
             except GatewayError as exc:
                 status = STATUS_REFUSED if exc.status else STATUS_UNREACHABLE
                 error = str(exc)
+                reject_code = reject_code_of(exc)
             except Exception as exc:  # noqa: BLE001 — a row, not a crash
                 status = STATUS_ERROR
                 error = f"{type(exc).__name__}: {exc}"
@@ -316,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
             status=status, error=error, cpu=cpu, profile=config.profile_id,
             tls=transport.tls,
             tls_handshake_ms=(transport.tls_handshake or {}).get("tlsMs") if run == 1 else None,
+            receipt=rc, reject_code=reject_code,
         )
         line = json.dumps(record, separators=(",", ":"))
         print(line, flush=True)

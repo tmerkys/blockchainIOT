@@ -174,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"  channel {config.channel} is already closed — open a new one")
     if state["device"] != account.address:
         raise SystemExit(f"  channel device is {state['device']}, this Pi is {account.address}")
+    from receipt import check_pinned_against_channel, pinned_gateway, verify_receipt
+
+    pinned = pinned_gateway(env)  # v3 F5
+    check_pinned_against_channel(pinned, state)
+    unconfirmed: list[int] = []
 
     deposit, paid = int(state["deposit"]), int(state["paid"])
     print(f"  deposit          {deposit:,} wei")
@@ -205,7 +210,11 @@ def main(argv: list[str] | None = None) -> int:
             # submitted with close below (the gateway treats it as a resubmission
             # if it already holds it).
             try:
-                transport.send(final, hold=True)
+                held = transport.send(final, hold=True)
+                rc = verify_receipt(held, final.voucher, gateway=pinned, chain_id=config.chain_id,
+                                    verifying_contract=config.verifying_contract)
+                if not rc.ok:
+                    unconfirmed.append(final.voucher.nonce)
             except GatewayError as exc:
                 print(f"\n  GATEWAY REFUSED voucher nonce {final.voucher.nonce}: {exc}")
                 if exc.body:
@@ -251,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n  accepted but not submitted: {result.get('reason')}")
         return 1
 
+    rc = verify_receipt(result, final.voucher, gateway=pinned, chain_id=config.chain_id,
+                        verifying_contract=config.verifying_contract)
+    print(f"  signed receipt   {rc.status}  (held vouchers unconfirmed: {len(unconfirmed)})")
     print(f"  tx               {result.get('txHash')}")
     print(f"  block            {result.get('blockNumber')}")
     print(f"  nonce settled    {result.get('nonce')}")
