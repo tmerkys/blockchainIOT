@@ -78,5 +78,21 @@
     "burst_capacity_s": 30.0,
     "max_amount_per_window": null,
     "first_signer": "seller"
+  },
+  "agent_compute": {
+    "description": "An AI agent buys compute (v3.1 G3): the agent script (device role) pays per request; the edge server (merchant role) counts served requests exactly. Nominal 1 request / 2 s; server limit 1 request/s; budget 40 requests per sliding 60 s.",
+    "unit": "request",
+    "display_unit": "request",
+    "units_per_display_unit": 1,
+    "price": {"wei": 1000000000000, "per_units": 1},
+    "service_ref": "session_requests_timestamp_v1",
+    "simulator": {"kind": "request_counter", "requests_per_s": 0.5, "jitter": 0.0, "meter_noise": 0.0,
+                  "charger_seed": "magis-edge-v3.1"},
+    "max_units_per_second": 1.0,
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "merchant_allowance_units": 1,
+    "max_amount_per_window": {"window_s": 60, "max_wei": 40000000000000},
+    "first_signer": "buyer"
   }
 }

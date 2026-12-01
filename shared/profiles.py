@@ -62,6 +62,17 @@ def _session_segment_timestamp_v1(fields: dict[str, Any]) -> bytes:
     return _session_cumulative_timestamp_v2(fields)
 
 
+def _session_requests_timestamp_v1(fields: dict[str, Any]) -> bytes:
+    """agent_compute (v3.1 G3): keccak256(keccak256(sessionId) ‖ cumulativeRequests:uint256 ‖
+    timestamp:uint64). `cumulativeRequests` (requests served so far in the session) must equal
+    `cumulativeUnits`, as for toll's segmentId: the count is bound to the signed voucher."""
+    if "cumulativeRequests" not in fields:
+        raise ValueError("cumulativeRequests missing")
+    if int(fields["cumulativeRequests"]) != int(fields["cumulativeUnits"]):
+        raise ValueError("cumulativeRequests must equal cumulativeUnits")
+    return _session_cumulative_timestamp_v2(fields)
+
+
 def tower_id_hash(tower_id: str) -> bytes:
     """sensor_data (v3.1 G2): towerId is a UTF-8 string; everywhere it is hashed or signed
     it appears as keccak256(utf8(towerId)), 32 bytes (serviceRef and SensorReading)."""
@@ -101,6 +112,7 @@ SERVICE_REF_SCHEMES: dict[str, Callable[[dict[str, Any]], bytes]] = {
     "session_cumulative_timestamp_v2": _session_cumulative_timestamp_v2,
     "session_segment_timestamp_v1": _session_segment_timestamp_v1,
     "reading_tower_count_timestamp_v1": _reading_tower_count_timestamp_v1,
+    "session_requests_timestamp_v1": _session_requests_timestamp_v1,
 }
 
 # Plaintext fields a scheme needs on the wire besides sessionId/cumulativeUnits/timestamp,
@@ -110,16 +122,19 @@ SERVICE_REF_EXTRAS: dict[str, Callable[[int], dict[str, Any]]] = {
     "session_segment_timestamp_v1": lambda units: {"segmentId": units},
     # seller-first: the sensor builds the fields (reading, tower), not the buyer's agent
     "reading_tower_count_timestamp_v1": lambda units: {"cumulativeReadings": units},
+    "session_requests_timestamp_v1": lambda units: {"cumulativeRequests": units},
 }
 
-SIMULATOR_KINDS = ("kwh_meter", "segment_counter", "sensor_sampler")
+SIMULATOR_KINDS = ("kwh_meter", "segment_counter", "sensor_sampler", "request_counter")
 """kwh_meter: EV charger (v3). segment_counter: road segments at a vehicle speed (v3.1 G1).
 Both are a rate model that `shared/charger.py` integrates: a rate in display units per
 hour (kW, or km/h) times units per display unit (mWh per kWh, or segments per km).
 sensor_sampler (v3.1 G2): a sensor that takes one sample every `sample_interval_s`; a unit is
-one reading (rate = 3600 / interval readings per hour, no variation)."""
+one reading (rate = 3600 / interval readings per hour, no variation).
+request_counter (v3.1 G3): an AI agent's requests to an edge server at `requests_per_s`; a unit is
+one served request; no physical noise (jitter 0, meter_noise 0)."""
 
-COUNTER_KINDS = ("segment_counter",)
+COUNTER_KINDS = ("segment_counter", "request_counter")
 """Kinds whose attestor counts whole units: its reading is floored (a counter, not a meter)."""
 
 
@@ -279,6 +294,13 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         if int(raw["units_per_display_unit"]) * seg != 1000:
             raise ValueError(f"profile {pid}: units_per_display_unit must be 1000 / segment_m (segments per km)")
         rate, tick = speed, seg / 1000 / speed * SECONDS_PER_HOUR
+    elif kind == "request_counter":
+        rps = float(sim["requests_per_s"])
+        if rps <= 0 or int(raw["units_per_display_unit"]) != 1:
+            raise ValueError(f"profile {pid}: requests_per_s > 0 and units_per_display_unit 1 (one request)")
+        if float(sim.get("jitter", 0.0)) or float(sim.get("meter_noise", 0.0)):
+            raise ValueError(f"profile {pid}: a request count has no physical noise (jitter and meter_noise 0)")
+        rate, tick, seg = rps * SECONDS_PER_HOUR, 1 / rps, None
     elif kind == "sensor_sampler":
         interval = float(sim["sample_interval_s"])
         if interval <= 0 or int(raw["units_per_display_unit"]) != 1:
@@ -292,7 +314,7 @@ def _parse(pid: str, raw: dict[str, Any]) -> ServiceProfile:
         tick_seconds=tick, jitter=float(sim["jitter"]),
         charger_seed=str(sim.get("charger_seed", "magis-charger-v3")),
         bucket_s=float(sim.get("bucket_s", 0.1)),
-        meter_noise=float(sim.get("meter_noise", 0.0 if kind == "sensor_sampler" else 0.005)),
+        meter_noise=float(sim.get("meter_noise", 0.0 if kind in ("sensor_sampler", "request_counter") else 0.005)),
         segment_m=seg,
         tower_id=str(sim["tower_id"]) if kind == "sensor_sampler" else None,
     )

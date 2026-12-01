@@ -92,7 +92,7 @@ class Rig:
         return tuple(self.contract.functions.channels(self.channel).call())
 
 
-def anvil_rig(profile_id: str, *, merchant_seed: int = 7, device_seed: int = 3):
+def anvil_rig(profile_id: str, *, merchant_seed: int = 7, device_seed: int = 3, deposit_wei: int = DEPOSIT_WEI):
     """Generator for a pytest fixture: yields a Rig, then stops anvil."""
     if shutil.which("anvil") is None or not ARTIFACT.exists():
         pytest.skip("needs anvil on PATH and contracts/out (forge build)")
@@ -127,7 +127,7 @@ def anvil_rig(profile_id: str, *, merchant_seed: int = 7, device_seed: int = 3):
         consent = sign_open_terms(mkey, device=device.address, gateway=gateway.address, payout=payout,
                                   deadline=deadline, chain_id=CHAIN_ID, verifying_contract=addr)
         rcpt = _send(w3, funder, contract.functions.open(device.address, gateway.address, merchant.address, payout,
-                                                          deadline, bytes(consent)), value=DEPOSIT_WEI)
+                                                          deadline, bytes(consent)), value=deposit_wei)
         channel = contract.events.ChannelOpened().process_receipt(rcpt, errors=DISCARD)[0]["args"]["channel"]
 
         relayer = Relayer(config=RelayerConfig(

@@ -186,9 +186,11 @@ class KwhMeter:
         """The meter a service profile describes (`config/service_profiles.json`).
 
         v3.1: a `segment_counter` profile (toll) gets a `SegmentCounter` instead: an
-        odometer whose tick fires when the vehicle crosses a segment boundary."""
+        odometer whose tick fires when the vehicle crosses a segment boundary. So does a
+        `request_counter` (agent_compute, G3): a tick is one more request served, at the
+        profile's request rate, counted exactly (no noise)."""
         s = profile.simulator
-        if s.kind == "segment_counter":
+        if s.kind in ("segment_counter", "request_counter"):
             if clock != "wall":
                 raise ValueError("a segment counter runs on the wall clock")
             return SegmentCounter(charger=profile.charger(), tick_seconds=s.tick_seconds,

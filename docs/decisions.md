@@ -614,3 +614,53 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   path segment (written by the G4 runner).
 - **Endpoints:** gateway `POST /offer` (seller-first gateways only; `not_seller_first` otherwise). Merchant
   service `POST /offer` for a seller-first profile; its `/countersign` refuses with `seller_first`.
+
+## v3.1 G3 — profile `agent_compute` (author's up-front decisions, 2026-12-02)
+
+- **Same contract, same Voucher.** An AI agent's requests settle and close on the v3 PaymentChannel
+  (`e2e/test_agent_anvil.py`); `contracts/` is unchanged since `results-v3`.
+- **Roles.** The agent script runs in the **device role on the Pi**, like the other profiles, so P1 is
+  comparable (author's point 4). The simulated **edge server** is the merchant role (merchant service on the
+  Pi, its own key) and counts served requests. Unit = one served request; price 1e12 wei per request
+  (configurable; illustrative only, at the thesis rate 2,228.86 EUR/ETH: €0.0022 per request).
+- **Simulator kind `request_counter`.** The agent makes requests at `requests_per_s` = 0.5 (one per 2 s,
+  the ev tick). It is the same boundary counter as toll (`device/sensor.SegmentCounter`): a tick is one more
+  request served, count = floor(rate × time since session start), exact. The edge server counts with the
+  same model on its own clock, floored (`COUNTER_KINDS`). The loader refuses a `request_counter` with any
+  `jitter` or `meter_noise`. serviceRef scheme `session_requests_timestamp_v1` =
+  keccak256(keccak256(sessionId) ‖ cumulativeRequests:uint256 ‖ timestamp:uint64), with
+  `cumulativeRequests` = `cumulativeUnits` (bound to the signed voucher, as toll's segmentId).
+- **Tolerance (author's point 2): no physical noise.** By the G1 rule `meter_tolerance = 2 × meter_noise ×
+  1.1 = 2 × 0 × 1.1 = 0`, and `merchant_allowance_units = 1` (one request in flight). So the edge server
+  countersigns iff |agent count − server count| ≤ 1, at any point of a session; unlike ev_charging the
+  allowance does not grow with the total (`merchant/test_merchant_agent.py`: +2 refused after 5, 100 and 500
+  requests). Not tuned to data. Honest counts differ by at most 1 while the request latency varies by less
+  than one request interval (2 s); a larger latency change between a session's first request and a later one
+  would be a false `meter_mismatch`, the same mechanism as ev's first-request delay (report_v3 §9).
+- **Rate (spec):** `max_units_per_second` = 1.0 request/s, the edge server's limit, set directly; same token
+  bucket (fresh channel starts with slack 3 s = 3 requests, cap 30 s = 30 requests). 2 requests/s is refused
+  as `implausible_rate` once the starting slack is spent (a few seconds; `gateway/test_policy_agent.py`).
+- **Budget (author's point 1): `max_amount_per_window` is a SLIDING window** over accepted amounts
+  (Δ cumulativeAmount per accepted voucher, gateway clock): `gateway/policy.py` keeps (t2, Δ) per channel and
+  drops entries older than `window_s`, so the budget cannot be doubled at a window boundary. Live profile:
+  40 requests (4e13 wei) per 60 s; the nominal agent uses 30.
+  - Boundary test `test_sliding_window_cannot_be_doubled_at_a_window_boundary`: one request at t = 0 and 39
+    in [31.5, 58.5] s; in [60, 90) s only 1 more is accepted (the t = 0 entry expired), where a fixed window
+    restarting at 60 s would allow 40; every 60 s span holds ≤ 40.
+  - **Order of checks:** the budget is part of the F2 policy, which runs after the device signature and
+    BEFORE the gateway asks the edge server; a refusal is `budget_exceeded`, HTTP 422, no merchant request,
+    nothing sent (`gateway/test_agent_flow.py::test_over_budget_is_refused_before_the_edge_server_is_asked`,
+    with a smaller budget labelled UNIT-TEST-ONLY BUDGET). Only accepted vouchers enter the window.
+- **Deposit = absolute budget cap (author's point 3)**, enforced by the existing contract check
+  `cumulativeAmount <= deposit` (`"exceeds deposit"`). `test_deposit_is_the_absolute_cap_enforced_by_the_contract`:
+  deposit = 3 requests; requests 1–3 settle; the 4th passes budget, rate and the edge server, but the
+  gateway's gas estimate reverts (`exceeds deposit`), so it answers 422 and sends nothing; `paid` stays at
+  the deposit. No contract change.
+  - **Limitation found:** the gateway does not read the deposit, so on the HOLD path it accepts held vouchers
+    above the deposit; only the final `close()` reverts. That cannot overpay (the contract caps it), but the
+    edge server would have served requests it cannot be paid for. A gateway check against the on-chain
+    deposit (read once per channel, like `paid`) would close this; not implemented (no G3 requirement).
+- **Pre-existing behaviour noted:** the F2 policy commits a voucher after the merchant countersigns and before
+  the transaction is submitted, so a settle that the gas estimate rejects (e.g. `exceeds deposit`) is still the
+  policy's latest voucher. Harmless for the funder (nothing was paid), but a later voucher must have a higher
+  nonce. Not changed in G3.
