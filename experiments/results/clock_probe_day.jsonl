@@ -1,0 +1,2 @@
+{"utc": "2026-12-01T14:34:46+00:00", "samples": 50, "min_rtt_ms": 5.291, "pi_minus_pc_ms_at_min_rtt": 164.554, "pi_minus_pc_ms_median": 168.323, "rtt_ms_median": 13.198}
+{"utc": "2026-12-01T15:12:39+00:00", "samples": 50, "min_rtt_ms": 0.46, "pi_minus_pc_ms_at_min_rtt": 95.813, "pi_minus_pc_ms_median": 100.215, "rtt_ms_median": 13.695}

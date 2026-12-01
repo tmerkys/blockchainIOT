@@ -1,0 +1,19 @@
+mode,size_pct,position,position_n,rep,meter_units,claimed_units,overclaim_units,outcome,layer,reason,rtt_ms,profile,utc
+live,2.0,early,3,0,43285,44150,865,accepted,none,,48.976,ev_charging_scaled,2026-12-01T15:06:53+00:00
+live,2.0,early,3,1,43402,44270,868,accepted,none,,48.165,ev_charging_scaled,2026-12-01T15:06:58+00:00
+live,2.0,early,3,2,43393,44260,867,accepted,none,,47.005,ev_charging_scaled,2026-12-01T15:07:03+00:00
+live,2.0,late,50,0,409386,417573,8187,accepted,none,,46.441,ev_charging_scaled,2026-12-01T15:07:34+00:00
+live,2.0,late,50,1,412383,420630,8247,accepted,none,,50.45,ev_charging_scaled,2026-12-01T15:08:05+00:00
+live,2.0,late,50,2,410603,418815,8212,accepted,none,,47.265,ev_charging_scaled,2026-12-01T15:08:36+00:00
+live,8.0,early,3,0,43336,46802,3466,accepted,none,,49.138,ev_charging_scaled,2026-12-01T15:08:41+00:00
+live,8.0,early,3,1,43357,46825,3468,accepted,none,,57.3,ev_charging_scaled,2026-12-01T15:08:46+00:00
+live,8.0,early,3,2,43563,47048,3485,accepted,none,,49.96,ev_charging_scaled,2026-12-01T15:08:50+00:00
+live,8.0,late,50,0,409823,442608,32785,accepted,none,,49.696,ev_charging_scaled,2026-12-01T15:09:21+00:00
+live,8.0,late,50,1,410177,442991,32814,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 6901794 mWh vs merchant 6798411 mWh: differs by +103383, allowed ±78447 (1.10% + 3664)",31.435,ev_charging_scaled,2026-12-01T15:09:53+00:00
+live,8.0,late,50,2,411420,444333,32913,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 7305331 mWh vs merchant 7199986 mWh: differs by +105345, allowed ±82864 (1.10% + 3664)",35.239,ev_charging_scaled,2026-12-01T15:10:24+00:00
+live,30.0,early,3,0,42675,55477,12802,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 7320001 mWh vs merchant 7234793 mWh: differs by +85208, allowed ±83247 (1.10% + 3664)",31.342,ev_charging_scaled,2026-12-01T15:10:28+00:00
+live,30.0,early,3,1,43348,56352,13004,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 7355787 mWh vs merchant 7270325 mWh: differs by +85462, allowed ±83638 (1.10% + 3664)",30.536,ev_charging_scaled,2026-12-01T15:10:33+00:00
+live,30.0,early,3,2,43414,56438,13024,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 7391554 mWh vs merchant 7306205 mWh: differs by +85349, allowed ±84032 (1.10% + 3664)",29.61,ev_charging_scaled,2026-12-01T15:10:38+00:00
+live,30.0,late,50,0,411661,535159,123498,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 7905863 mWh vs merchant 7709798 mWh: differs by +196065, allowed ±88472 (1.10% + 3664)",29.377,ev_charging_scaled,2026-12-01T15:11:09+00:00
+live,30.0,late,50,1,408761,531389,122628,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 8305726 mWh vs merchant 8111868 mWh: differs by +193858, allowed ±92895 (1.10% + 3664)",29.467,ev_charging_scaled,2026-12-01T15:11:40+00:00
+live,30.0,late,50,2,410794,534032,123238,meter_mismatch,merchant,"meter_mismatch: merchant: meter_mismatch: channel total: device 8709401 mWh vs merchant 8514229 mWh: differs by +195172, allowed ±97321 (1.10% + 3664)",35.04,ev_charging_scaled,2026-12-01T15:12:11+00:00

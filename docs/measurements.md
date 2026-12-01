@@ -1388,3 +1388,90 @@ Not a reported condition. No transactions: the smoke gateway ran with `GATEWAY_S
 - Preconditions seen: Pi chrony → time.cloudflare.com, 0.04 ms; **PC w32tm → time.windows.com** (last
   sync 15:10 local), a different source than the Pi; all gateways on publicnode; Pi WiFi power saving
   `disable`; eth0 no carrier, route to the gateway via wlan0.
+
+## Experiment day (2026-12-01) — MAIN block: E3, E2, V3 + coincurve, E4 live
+- **Code:** `62eee13` on the PC and the Pi (clean); V0 = `results-v2` `e0c98cc` (worktrees `../magis-v2`, `~/magis-v2`).
+  Run from 14:33 to 15:13 UTC, one block, nothing in parallel. Base Sepolia, every gateway on
+  publicnode. Gateways via `experiments/e2_stack.py`: V0 :8010 (v2, HTTP), V1 :8011 (HTTP, plain
+  merchant :8101, receipts off), V2 :8012 (TLS/mTLS, receipts off), V3 :8013 (TLS/mTLS, receipts on).
+  The author's :8000 gateway was stopped first.
+- **Conditions:** Pi governor `performance` on all cores; WiFi only (eth0 unplugged, `unavailable`); WiFi
+  power saving `disable` except during E2 default (`enable`, switched back afterwards and checked).
+- **Clocks** (`experiments/results/clock_probe_day.jsonl`, `scripts/clock_probe.py`: NTP-style over one
+  SSH session, positive = the Pi is ahead):
+
+  | | start (14:34 UTC) | end (15:12 UTC) |
+  |---|---|---|
+  | Pi − PC, min-RTT sample | +164.6 ms (RTT 5.3 ms) | +95.8 ms (RTT 0.46 ms) |
+  | Pi − PC, median of 50 | +168.3 ms | +100.2 ms |
+  | PC `w32tm /stripchart` vs time.cloudflare.com | +0.160 … +0.165 s | +0.089 … +0.092 s |
+  | Pi `chronyc tracking` (time.cloudflare.com) | 0.53 ms fast | 0.00002 ms fast |
+
+  The PC was still slewing towards cloudflare (≈ −1.8 ms/min). The Pi stayed on NTP. Per-row
+  `clock_offset_ms` (gateway − Pi, from each voucher's own t2/t6 exchange) tracks the slew: E2
+  controlled −146.6 → −123.4 (median −132.9), E2 default median −112.9, V3cc median −105.2. **The
+  decomposition below converts gateway marks to the Pi clock with each row's own offset.**
+  `latency_ms` itself is measured on the Pi and is not affected.
+- **Gateway (funder) balance:** 12,854,443,844,882,706 wei at the start, 12,695,899,574,592,732 at the
+  end (net −1.585e14 wei, including the E3 refunds to the funder).
+
+### E3 channel mode, 200 ticks realtime (2 s), one close each
+| | v3 (hold path: TLS, merchant, receipts) | v2 baseline (vouchers stay on the device) |
+|---|---|---|
+| files | `e3_v3_20261201T143539Z.csv` (per voucher), `.log` | `e3_v2_20261201T144256Z.log` |
+| channel | E3v3 `0x1c32…1138` | E3v2 `0xb40F…1103` |
+| per voucher | signing 13.66 ms; hold round trip mean 49.31 ms (median 48.50, max 94.04); merchant 24.04 ms; gateway receipt signing 5.09 ms; device receipt verify 19.77 ms; 200/200 `tls`/`mtls`/`verified`, 0 rejects | signing 13.6 ms per tick, no network |
+| close() tx | `0x6965fd3fb9bfdb663807d76b93ddac9347ae7b7fb0bc959e9bce5e7d7d666cba` | `0x14a8dc6c56de4d0f0c838f2bb84f0fe94697776cb13bc67b082960308aa5ce56` |
+| close() gas / l1Fee / total fee (wei) | 127,563 / 637,235,148,889 / 1,402,613,148,889 | 168,626 / 431,837,857,903 / 1,443,593,857,903 |
+| vs 200 × settle (75,029 gas) | 637.8 gas/tick, 117.6× | 843.1 gas/tick, 89.0× |
+| cumulative paid | 8,118,268,200,000 wei | 7,798,281,400,000 wei |
+
+(Per-voucher stats from the CSV, kind `held`; the rest from the logs.)
+
+### E2 latency ablation, interleaved (`experiments/e2_run.py`)
+Files: controlled `e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv` (seed 101, batch 5, 6 rounds);
+default WiFi `e2_default_V0-V3_20261201T145926Z-474d3f.csv` (seed 102, batch 3, 10 rounds); coincurve
+`e2_controlled_V3cc_20261201T150422Z-2d6d05.csv` (seed 103, batch 5). **210/210 `ok`, 0 rejects**;
+all 210 settlements confirmed on an independent node (`scripts/verify_onchain.py`, base-sepolia.g.alchemy.com).
+Switch check: V1 `tls=off`/`receipt=off`, V2 `tls`/`off`, V3 and V3cc `tls`/`verified`, V0 no columns (v2 code).
+
+latency_ms = t0 (Pi) → t4 receipt as seen on the Pi; mean ± 95 % CI (t), n = 30 each.
+Decomposition (ms, means; gateway marks shifted by each row's `clock_offset_ms`): sign = t1−t0;
+uplink = t2−t1; gw = t3−t2 (gateway before broadcast: verify, policy, merchant, build, send); chain = t4−t3;
+rest = the remainder (return to the Pi).
+
+| WiFi | variant | latency_ms | median | + t_receipt_verify_ms | verify | sign | uplink | gw | chain | rest | gas (median) | l1Fee (median) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| controlled | V0 | 932.3 ± 38.9 | 951.7 | — | — | 13.71 | 20.0 | 685.8 | 206.0 | 6.8 | 77,265 | 3.87e11 |
+| controlled | V1 | 919.0 ± 33.1 | 946.7 | — | — | 14.15 | 6.3 | 709.9 | 182.7 | 5.9 | 77,951 | 3.84e11 |
+| controlled | V2 | 925.9 ± 35.6 | 943.1 | — | — | 14.17 | 6.3 | 707.3 | 192.2 | 5.9 | 77,957 | 3.82e11 |
+| controlled | V3 | 921.8 ± 34.6 | 953.1 | 941.4 ± 34.6 | 19.60 | 14.04 | 7.5 | 701.7 | 191.4 | 7.1 | 77,945 | 4.11e11 |
+| default | V0 | 915.4 ± 47.6 | 935.4 | — | — | 13.97 | 19.6 | 686.7 | 188.8 | 6.3 | 77,277 | 3.83e11 |
+| default | V3 | 931.8 ± 32.9 | 947.3 | 951.5 ± 32.9 | 19.67 | 14.25 | 6.1 | 693.3 | 212.4 | 5.8 | 77,957 | 3.82e11 |
+| controlled | V3cc | 917.4 ± 47.1 | 917.3 | 919.3 ± 47.1 | 1.95 | 2.93 | 5.8 | 697.3 | 205.9 | 5.4 | 77,957 | 3.65e11 |
+
+- V0's larger uplink (≈ 20 ms) contains the legacy device-side merchant countersign (`cpu_countersign_ms`
+  mean 13.14) between t1 and the send. In v3 the merchant runs on the Pi as a separate service:
+  `merchant_ms` mean 26.55 / 28.19 / 25.35 (V1/V2/V3, controlled) inside `gw`.
+- The variants' differences (≤ 20 ms) are well inside the CIs; the chain and the gateway's pre-broadcast
+  work (≈ 0.7 s) dominate. V3cc (separate venv, never pooled with V3): signing 2.93 ms vs 14.04,
+  receipt verify 1.95 ms vs 19.60.
+- **First-voucher false `meter_mismatch`:** 0/6 per variant controlled, 0/10 per variant default WiFi,
+  0/6 V3cc; 0 on later vouchers.
+
+### E4 live sweep (`experiments/results/e4_live_20261201T151211Z.csv`, run on the Pi, V3 channel, hold path, no tx)
+Sizes 2/8/30 %, positions early (3rd voucher) / late (50th), 3 reps, 15:06–15:12 UTC, run last (order rule).
+
+| size | early | late |
+|---|---|---|
+| +2 % | none ×3 | none ×3 |
+| +8 % | none ×3 | none ×1, merchant ×2 |
+| +30 % | merchant ×3 | merchant ×3 |
+
+**Not comparable cell by cell with the local sweep (`docs/ai_errors.md` #23).** All 18 trials ran on one
+aged channel (≈ 6.8 kWh from E2/V3cc), and the merchant compares channel totals with 1.1 % tolerance
+(≈ 78–97 k mWh there). Accepted over-claims accumulate in the device's total. Results therefore depend
+on run order: e.g. +30 % early was refused at device−merchant +85,208 vs allowed 83,247 mWh, mostly
+from earlier trials' accepted over-claims. The gateway refused nothing (the aged channel's token
+bucket was full, as in the dry run). What the run shows is that, on an aged channel, the merchant's
+cumulative check bounds the total accepted over-claim at its channel-level allowance.

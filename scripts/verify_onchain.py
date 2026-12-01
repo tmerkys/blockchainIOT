@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,10 @@ from web3.logs import DISCARD  # noqa: E402
 from scripts.e2e_m1 import load_env  # noqa: E402
 from scripts.m2_setup import load_artifact  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
+
+# The legacy v2 contract (E2 V0) and its results-v2 build artifact (worktree ../magis-v2).
+LEGACY_V2_CONTRACT = "0xb746530c7e38aB163dE7238f70FE1e91c5E14bF9"
+LEGACY_V2_ARTIFACT = REPO_ROOT.parent / "magis-v2" / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json"
 
 
 def check(w3: Web3, contract: Any, *, tx: str, channel: str, nonce: int, amount: int) -> list[str]:
@@ -65,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--nonce", type=int)
     ap.add_argument("--amount", type=int)
     ap.add_argument("--contract", help="defaults to the CSV's contract column / PAYMENT_CHANNEL_ADDRESS")
+    ap.add_argument("--legacy-contract", default=LEGACY_V2_CONTRACT,
+                    help="rows on this contract (E2 V0) are checked with the results-v2 ABI")
+    ap.add_argument("--legacy-artifact", type=Path, default=LEGACY_V2_ARTIFACT,
+                    help="forge artifact of the results-v2 build (its channels() has 8 fields, not 9)")
     args = ap.parse_args(argv)
 
     env = load_env(args.env_file)
@@ -89,8 +98,16 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"independent RPC host {rpc_host(url)}; {len(claims)} claim(s)")
     bad = 0
+    legacy_abi = None
     for tx, channel, nonce, amount, addr in claims:
-        c = w3.eth.contract(address=Web3.to_checksum_address(addr), abi=abi)
+        use = abi
+        if addr.lower() == args.legacy_contract.lower():
+            # E2 V0 runs the legacy v2 contract; reading its channels() with the v3 ABI fails
+            # to decode (8 return fields vs 9). `paid` is index 5 in both.
+            if legacy_abi is None:
+                legacy_abi = json.loads(args.legacy_artifact.read_text(encoding="utf-8"))["abi"]
+            use = legacy_abi
+        c = w3.eth.contract(address=Web3.to_checksum_address(addr), abi=use)
         problems = check(w3, c, tx=tx, channel=channel, nonce=nonce, amount=amount)
         bad += bool(problems)
         print(f"  {tx[:12]}… nonce {nonce}: {'OK' if not problems else 'MISMATCH: ' + '; '.join(problems)}")

@@ -1,0 +1,51 @@
+e0c98cc
+=== 1. channel ===================================================
+  device           0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8
+  channel          0xb40FDA22BCE4702bCe340b7F6Ac9F8F4752e1103
+  price            1,400,000,000,000 wei/kWh
+  deposit          20,000,000,000,000 wei
+  already paid     0 wei   (headroom 20,000,000,000,000 wei)
+  merchant         0xe6031146256a4B2dDF421efDAde9572198e44E84
+
+=== 2. accumulate 200 ticks off-chain ==========================
+  session          8b53fa96426f429e96c0cb2ca4925ffe
+  pacing           realtime, ~6.7 min
+    tick    1  nonce    1      37,844,800,000 wei  (0.0270 kWh)
+    tick   50  nonce   50   1,939,063,000,000 wei  (1.3850 kWh)
+    tick  100  nonce  100   3,890,432,000,000 wei  (2.7789 kWh)
+    tick  150  nonce  150   5,851,134,800,000 wei  (4.1794 kWh)
+    tick  200  nonce  200   7,798,281,400,000 wei  (5.5702 kWh)
+
+--- off-chain accumulation (Pi) ----------------------------------
+  ticks signed            200
+  total signing time        2713.6 ms
+  mean per tick               13.6 ms
+  median per tick             13.6 ms
+  slowest tick                15.1 ms
+  on-chain transactions   0
+  final voucher           nonce 200, 7,798,281,400,000 wei cumulative
+  wall time for accumulation 400.74 s
+
+=== 3. one on-chain transaction: close() =========================
+  tx               0x14a8dc6c56de4d0f0c838f2bb84f0fe94697776cb13bc67b082960308aa5ce56
+  block            66073573
+  nonce settled    200
+  cumulativeAmount 7,798,281,400,000 wei
+
+--- on-chain cost ------------------------------------------------
+  close() gasUsed         168,626
+  l1Fee                   431,837,857,903 wei
+  total fee               1,443,593,857,903 wei
+
+--- amortisation over 200 micropayments -------------------------
+  baseline, per-tick settle()            75,029 gas/tick
+  channel, close() / 200                  843.1 gas/tick
+  reduction                                89.0x  (1.95 orders of magnitude)
+
+  fee per micropayment             7,217,969,289.5 wei
+
+--- channel after -----------------------------------------------
+  paid             7,798,281,400,000 wei
+  nonce            200
+  closed           True
+  refunded to funder 12,201,718,600,000 wei
