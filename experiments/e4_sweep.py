@@ -183,7 +183,24 @@ def run_live(sizes: list[float], positions: list[str], reps: int, dt: float) -> 
                 try:
                     for _ in range(POSITIONS[pos] - 1):
                         time.sleep(dt)
-                        t.send(agent.handle_event(meter.tick()), hold=True)
+                        signed = agent.handle_event(meter.tick())
+                        try:
+                            t.send(signed, hold=True)
+                        except GatewayError as exc:
+                            # Held vouchers advance the gateway's/merchant's nonce but not the chain's,
+                            # so a re-run on the same channel resumes too low: adopt the gateway's last
+                            # accepted nonce once and re-sign this tick with the next one.
+                            import re
+
+                            m = re.search(r"stale_nonce: nonce \d+ <= accepted (\d+)", str(exc))
+                            if not m:
+                                raise
+                            agent.nonce = int(m.group(1))
+                            agent.cumulative_amount = agent.settled_baseline
+                            signed.voucher = agent.build_voucher(signed.event)
+                            signed.signature = agent.sign_voucher(signed.voucher)
+                            agent.nonce, agent.cumulative_amount = signed.voucher.nonce, signed.voucher.cumulativeAmount
+                            t.send(signed, hold=True)
                     time.sleep(dt)
                     ev = meter.tick()
                     v, sig, fields, units = _forged(agent, ev, profile, size, config.chain_id, config.verifying_contract)
