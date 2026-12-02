@@ -1,7 +1,7 @@
 #!/bin/sh
 # v3.1 G4 prep, ON THE PI, run once:   cd ~/magis && sudo sh deploy/setup_v3_1_merchants.sh
 #
-# Adds three merchant-role services next to the v3 one (magis-merchant, ev_charging_scaled, :8100):
+# Adds four merchant-role services next to the v3 one (magis-merchant, ev_charging_scaled, :8100):
 #   magis-merchant@toll    toll_scaled     :8110   toll operator
 #   magis-merchant@sensor  sensor_data_scaled    :8120   the sensor (seller-first)        (G4 decision D1)
 #   magis-merchant@agent   agent_compute_scaled  :8130   edge server                      (G4 decision D1)
@@ -41,11 +41,18 @@ for spec in toll:toll_scaled:8110 sensor:sensor_data_scaled:8120 agent:agent_com
   else
     install -o merchant -g merchant -m 600 /dev/null "$env"
     # the v3 settings WITHOUT its key and without the v3-only lines (redirect keeps owner and mode)
-    grep -vE '^(MERCHANT_PRIVATE_KEY|MERCHANT_SERVICE_PROFILE|MERCHANT_PORT|MERCHANT_PLAIN_PORT|MERCHANT_GAIN_SEED)=' \
+    grep -vE '^(MERCHANT_PRIVATE_KEY|MERCHANT_SERVICE_PROFILE|MERCHANT_PORT|MERCHANT_PLAIN_PORT|MERCHANT_GAIN_SEED|MERCHANT_SENSOR_FAULT|MERCHANT_RATE_SWITCH)=' \
       "$BASE" > "$env"
     printf 'MERCHANT_SERVICE_PROFILE=%s\nMERCHANT_PORT=%s\n' "$profile" "$port" >> "$env"
     addr=$(cd "$APP" && sudo -u merchant "$VENV/bin/python" -m merchant.keygen "$env")
     echo "  $name: profile $profile, port $port, merchant address $addr"
+  fi
+  # D2: the fault flag, in the sensorfault env file only. Done here (not only on creation) so a
+  # re-run adds it to an existing file; `>>` keeps the owner, the mode and the key line.
+  if [ "$name" = sensorfault ] && ! grep -qx 'MERCHANT_SENSOR_FAULT=1' "$env"; then
+    [ -z "$(tail -c 1 "$env")" ] || printf '\n' >> "$env"  # never glue the flag onto the key line
+    printf 'MERCHANT_SENSOR_FAULT=1\n' >> "$env"
+    echo "  sensorfault: fault flag added"
   fi
   # checks without printing anything secret: one key line, mode 600, owner merchant
   [ "$(grep -cE '^MERCHANT_PRIVATE_KEY=0x[0-9a-fA-F]{64}$' "$env")" = 1 ] || { echo "  $name: key line check FAILED"; exit 1; }
@@ -53,6 +60,8 @@ for spec in toll:toll_scaled:8110 sensor:sensor_data_scaled:8120 agent:agent_com
   # D2: the fault flag exists only in the sensorfault env file
   if [ "$name" = sensorfault ]; then grep -qx 'MERCHANT_SENSOR_FAULT=1' "$env" || { echo "  sensorfault: flag missing"; exit 1; }
   else ! grep -q '^MERCHANT_SENSOR_FAULT=' "$env" || { echo "  $name: has a fault flag: FAILED"; exit 1; }; fi
+  # P3 "attestor agrees": the rate switch runs only on PC-local instances, never on the Pi
+  ! grep -q '^MERCHANT_RATE_SWITCH=' "$env" || { echo "  $name: has a rate switch: FAILED"; exit 1; }
 done
 
 echo "== 3. systemd"

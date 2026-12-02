@@ -685,3 +685,92 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   called; an honest ev session within the deposit unaffected; a sensor offer above the deposit not relayed) and
   `e2e/test_agent_anvil.py::test_deposit_is_the_absolute_cap_gateway_and_contract` (on anvil: the gateway
   refuses on both paths, and the same voucher signed by all three still reverts at the contract).
+
+## v3.1 G4 — experiment day decisions (author, 2026-12-02)
+
+- **D1, scaled prices:** `sensor_data_scaled` and `agent_compute_scaled` = the approved profiles at price / 100
+  (1e10 wei per reading / request; the agent budget scales with it: 4e11 wei per 60 s = 40 requests). "scaled"
+  is in the id and in every CSV row, like `toll_scaled`.
+- **D2, dishonest sensor:** `magis-merchant@sensorfault` on :8121, own throwaway key, `MERCHANT_SENSOR_FAULT=1`
+  in its env file only. `POST /fault {channel, mode, pct, after}` (modes `fast`, `overcount`, `wrong_key`)
+  exists only on that instance; the honest sensor has no route and its offers are unchanged
+  (`merchant/test_sensor_fault.py`). Every offer of the fault instance says which fault produced it, and
+  every P3 sensor row records the instance (address:port) and the fault. The service refuses the flag on a
+  buyer-first profile; the setup script refuses it on any other instance.
+- **D3:** ev_charging is not repeated in P3; the report cites the v3 E4 fresh-channel results.
+- **D4:** P3 deposits stay locked (hold path, no close); afterwards `experiments/p3_violations.py verify`
+  reads every P3 channel on chain (paid = 0, nonce = 0, open, deposit as opened) and lists the addresses.
+- **P4 validation rule:** the v2 baseline is re-simulated with the new Ethereum node at the same two blocks
+  first. A label passes if it equals the 2026-10-14 value, or (not for deploy) differs by a multiple of 12 gas
+  (6 for labels that average two calls), |Δ| ≤ 48: the calldata zero-byte noise of freshly generated
+  signatures (16 vs 4 gas per byte). Implemented in `experiments/p4_costs.py` (a separate script, not
+  `costs.py --at-block`, so `costs.py` and its v2 outputs stay untouched).
+- **"Attestor agrees" P3 variants (author, after the dry run):** the gateway's rate limit and budget exist
+  for the case where the attestor agrees with an over-claim (collusion, or a real service above the plausible
+  rate), so P3 must show that layer on its own. Two attestors with a **rate switch**
+  (`MERCHANT_RATE_SWITCH=1`, `POST /rate {channel, factor}`: the service on that channel really runs at
+  factor x nominal, and the new-session window is one tick of the actual service, tick / factor) run on the
+  gateway PC (`experiments/rate_attestors.py`): toll operator :8111, edge server :8131, plain HTTP on
+  127.0.0.1, throwaway keys deleted after P3, `merchant_location = pc_rate_attestor` in every row. Never on
+  the Pi (the setup script fails if a Pi env file has the flag). The gateway-layer timing is in seconds; the
+  missing mTLS hop to the Pi (tens of ms) does not change it. The Pi merchants run the same code
+  (setup script re-run by the author after the #46 fix, before live P1, 2026-12-02); with no rate switch
+  their factor is always 1, the honest behaviour.
+- **Budget trial redesign:** 0.9 requests/s (inside the 1 request/s limit) against the agreeing edge server
+  (it really serves 0.9 req/s), so only the 40-per-60 s budget can bind. The first design (0.9 req/s against
+  the honest edge server at 0.5 req/s) could never reach `budget_exceeded`: the edge server refuses the
+  over-count within seconds and refused requests never count towards the budget (ai_errors #45).
+- **Why the full stack refuses toll sooner after an idle (31 s vs 121.5 s at unit level):** a voucher the
+  attestor refuses is not committed in the gateway (two-phase, #12), so after the attestor's first refusal
+  the gateway's channel state stays at the last countersigned voucher (about 6.75 s). Every later voucher is
+  then priced as everything claimed since that voucher (growing at the full 0.444 seg/s), against the frozen
+  tokens plus refill, capped at 10.83 segments: refusal about 10.83 / 0.444 = 24.4 s later. At unit level
+  every voucher commits and only the excess over the limit (0.083 seg/s) drains the full bucket: 121.5 s. The
+  real policy code reproduces both (`experiments/p3_bucket_replay.py`, `experiments/test_p3_bucket_replay.py`,
+  `experiments/analysis/v3_1_p3_bucket_replay.json`: 121.5 s and 31.5 s; fresh channel 13.5 s in both
+  modes). The effect only makes the gateway stricter after an attestor refusal; honest traffic is unaffected.
+
+### P3 sizing against every layer (before running; #18/#34/#39/#45)
+
+Layers in order: gateway deposit (`exceeds_deposit`), gateway bucket (`implausible_rate`), gateway budget
+(`budget_exceeded`), attestor (`meter_mismatch`: |device − attestor| > tolerance × attestor total + allowance),
+buyer (sensor). Parameters from `config/service_profiles.json`: toll limit 0.3611 seg/s, fresh bucket 1.81
+seg, cap 10.83 seg, tolerance 4.4 % + 1 seg, nominal 0.25 seg/s; agent limit 1 req/s, fresh bucket 3, cap 30,
+tolerance 0 + 1 request, nominal 0.5 req/s, budget 40 per 60 s; deposit 200 units per P3 channel.
+
+| case | gateway bucket | budget | attestor | expected first |
+|---|---|---|---|---|
+| toll rate_fresh (honest operator) | 13.5 s | — | device − operator grows 0.19 seg/s vs allowance about 1 seg: ~6–9 s | attestor |
+| toll rate_full (honest operator) | 31.5 s (frozen bucket, above) | — | as above, ~9 s after the idle | attestor |
+| toll rate_fresh_agree | 13.5 s | — | agrees (gains ±2 % each < 4.4 %) | gateway |
+| toll rate_full_agree | 121.5 s (cap 240 s) | — | agrees | gateway |
+| toll over8 (+4.8 at 60) | tokens about cap 10.8 ≥ 5.8: passes | — | 4.8 > 1 + 2.6 = 3.6 | attestor |
+| toll over30 (+3 at 10) | tokens about 6.2 ≥ 4: passes | — | 3 > 1.4 | attestor |
+| agent rate (honest edge) | ~3 s | not reached | over by > 1 request at ~1.5 s | attestor |
+| agent rate_agree | ~3 s | not reached | agrees (window tick / factor) | gateway |
+| agent over8 (+2 at 25) | tokens 28 ≥ 3: passes | 27 ≤ 40 | 2 > 1 | attestor |
+| agent over30 (+3 at 10) | tokens 13 ≥ 4: passes | 13 ≤ 40 | 3 > 1 | attestor |
+| agent budget (0.9 req/s, agreeing edge) | 0.9 < 1: never | request 41 at about 45 s | agrees | gateway (budget) |
+| sensor rate (fault `fast`) | 2nd reading 0.5 s after the 1st | — | (seller-first: none) | gateway |
+| sensor over8 / over30 / badsig | not reached (buyer refuses before POST) | — | — | buyer (device) |
+
+No trial can reach `exceeds_deposit` (largest claim about 55 units < 200).
+
+Correction after the live run (ai_errors #47): the gateway's elapsed time is min(device Δt, gateway Δt) and
+the device timestamp is whole seconds, so a toll fresh-channel trial can reach `implausible_rate` at voucher 4
+(≈ 9.1 s) instead of voucher 6 (≈ 13.5 s); it did in 2 of 6 live trials, once on the same voucher the honest
+operator refuses, where the gateway (policy before the merchant call) is the first refusing layer.
+
+### Counter attestors on multi-session channels (found in the G4 dry run, ai_errors #46)
+
+- **Channel total, floored once.** For counter profiles (toll, agent) the attestor sums its EXACT
+  per-session readings and floors only the channel total. Flooring every session's reading lost up to one
+  unit per session, so an honest 10-session channel (the P1 shape) was refused after two sessions.
+- **Asymmetric bound.** Over-claims (device > attestor): `device − floor(Σ exact) ≤ tolerance × total +
+  allowance`, exactly as before; more sessions give no extra room (session farming, #15, stays refused:
+  `test_one_extra_unit_per_session_is_still_refused`). Under-claims (device < attestor): the same bound
+  plus less than one unit per finished session, the partial unit in progress when a session ended, which a
+  device billing whole units never charges. The merchant loses at most that partial unit per session, which
+  is the nature of per-unit billing, not an attack surface: a device can only under-pay, by less than one
+  unit, at a session end.
+- ev_charging (kWh, not a counter) is unchanged: no floor, no slack, identical refusal text.

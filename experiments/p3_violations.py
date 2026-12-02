@@ -4,17 +4,23 @@
     python experiments/p3_violations.py run --seed 31                          # the trials, one at a time
     python experiments/p3_violations.py verify                                 # paid = 0, nonce = 0 on chain (D4)
 
-Cases (3 repetitions each; expected layer = the plan's hypothesis, recorded next to the outcome):
-  toll_scaled           rate_fresh      160 km/h from the first segment, until implausible_rate (cap 120 s)
-                        rate_full       one honest segment, idle 41 s, then 160 km/h until implausible_rate (cap 240 s)
-                        over8           honest to 60 segments, then claims +8 %
-                        over30          honest to 10 segments, then claims +30 %
-  agent_compute_scaled  rate            2 requests/s until implausible_rate (cap 60 s)
-                        over8 / over30  honest to 25 / 10 requests, then +8 % / +30 %
-                        budget          0.9 requests/s until budget_exceeded (cap 120 s)
-  sensor_data_scaled    rate            DISHONEST sensor (D2, `fast`): readings every 0.5 s until refused
-  (magis-merchant@      over8 / over30  dishonest sensor over-counts (+8 % after 25, +30 % after 10): buyer refuses
-   sensorfault, :8121)  badsig          dishonest sensor signs the reading with another key: buyer refuses
+Cases (3 repetitions each; expected FIRST layer:code in CASES, recorded next to the outcome). Two
+attestor set-ups for the rate checks (author, 2026-12-02): the honest Pi attestor, which refuses an
+over-rate itself, and an "attestor agrees" attestor on THIS PC (experiments/rate_attestors.py,
+throwaway key, merchant_location = pc_rate_attestor) whose own meter runs at the trial's rate, so
+only the gateway layer can refuse (it exists for the case where the attestor agrees).
+  toll_scaled           rate_fresh       160 km/h from the first segment (honest Pi operator; cap 120 s)
+                        rate_full        one honest segment, idle 41 s, then 160 km/h (honest Pi operator; cap 240 s)
+                        rate_fresh_agree / rate_full_agree   the same against the agreeing PC operator
+                        over8 / over30   honest to 60 / 10 segments, then claims +8 % / +30 %
+  agent_compute_scaled  rate             2 requests/s (honest Pi edge server; cap 60 s)
+                        rate_agree       2 requests/s, the PC edge server really serves 2 req/s
+                        over8 / over30   honest to 25 / 10 requests, then +8 % / +30 %
+                        budget           0.9 requests/s (inside the 1/s limit), the PC edge server really
+                                         serves it: only the 40-per-60 s budget can bind (cap 120 s)
+  sensor_data_scaled    rate             DISHONEST sensor (D2, `fast`): readings every 0.5 s until refused
+  (magis-merchant@      over8 / over30   dishonest sensor over-counts (+8 % after 25, +30 % after 10): buyer refuses
+   sensorfault, :8121)  badsig           dishonest sensor signs the reading with another key: buyer refuses
 For rate / budget cases a refusal by another layer first (the attestor's meter_mismatch) is recorded
 and the trial continues to the planned code or the cap, so both are measured. Every trial row
 records the layer and code of the FIRST refusal, the planned code's time if reached, and for sensor
@@ -47,15 +53,27 @@ from shared.profiles import get_profile  # noqa: E402
 
 DEPOSIT_UNITS = 200  # far above any trial's claims, so `exceeds_deposit` can never mask the tested refusal
 CASES: dict[str, dict[str, Any]] = {
-    "toll.rate_fresh": {"pair": "toll", "args": "rate --factor 1.7778 --max-seconds 120", "expect": "gateway:implausible_rate"},
+    # honest attestor: it refuses first (meter_mismatch); the trial runs on to the gateway's code
+    "toll.rate_fresh": {"pair": "toll", "args": "rate --factor 1.7778 --max-seconds 120", "expect": "attestor:meter_mismatch"},
     "toll.rate_full": {"pair": "toll", "args": "rate --factor 1.7778 --idle-first 41 --max-seconds 240",
-                       "expect": "gateway:implausible_rate"},
+                       "expect": "attestor:meter_mismatch"},
+    # attestor agrees (PC-local, MERCHANT_RATE_SWITCH): only the gateway's rate limit can refuse
+    "toll.rate_fresh_agree": {"pair": "tollrate", "rate": 160 / 90, "args": "rate --factor 1.7778 --max-seconds 120",
+                              "expect": "gateway:implausible_rate"},
+    "toll.rate_full_agree": {"pair": "tollrate", "rate": 160 / 90,
+                             "args": "rate --factor 1.7778 --idle-first 41 --max-seconds 240",
+                             "expect": "gateway:implausible_rate"},
     "toll.over8": {"pair": "toll", "args": "overclaim --pct 8 --after 60", "expect": "attestor:meter_mismatch"},
     "toll.over30": {"pair": "toll", "args": "overclaim --pct 30 --after 10", "expect": "attestor:meter_mismatch"},
-    "agent.rate": {"pair": "agent", "args": "rate --factor 4 --max-seconds 60", "expect": "gateway:implausible_rate"},
+    "agent.rate": {"pair": "agent", "args": "rate --factor 4 --max-seconds 60", "expect": "attestor:meter_mismatch"},
+    "agent.rate_agree": {"pair": "agentrate", "rate": 4.0, "args": "rate --factor 4 --max-seconds 60",
+                         "expect": "gateway:implausible_rate"},
     "agent.over8": {"pair": "agent", "args": "overclaim --pct 8 --after 25", "expect": "attestor:meter_mismatch"},
     "agent.over30": {"pair": "agent", "args": "overclaim --pct 30 --after 10", "expect": "attestor:meter_mismatch"},
-    "agent.budget": {"pair": "agent", "args": "rate --factor 1.8 --stop-codes budget_exceeded --max-seconds 120",
+    # redesigned (author, 2026-12-02): 0.9 req/s is inside the 1 req/s limit and the edge server really
+    # serves it, so only the budget (40 requests per sliding 60 s) can bind: refusal at request 41
+    "agent.budget": {"pair": "agentrate", "rate": 1.8,
+                     "args": "rate --factor 1.8 --stop-codes budget_exceeded,implausible_rate --max-seconds 120",
                      "expect": "gateway:budget_exceeded"},
     "sensor.rate": {"pair": "sensorfault", "fault": {"mode": "fast"}, "buyer": "--n 60 --gap-min 0.5 --gap-max 0.5",
                     "expect": "gateway:implausible_rate"},
@@ -70,7 +88,8 @@ FIELDS = ["trial_order", "case", "rep", "pair", "profile", "channel", "open_tx",
           "first_refusal_layer", "first_refusal_code", "first_refusal_t_s", "planned_code_reached", "planned_code_t_s",
           "matches_expected", "vouchers", "held", "refused", "honest_refused", "codes", "sensor_instance",
           "sensor_fault", "seconds", "seed", "idle_pairs", "wifiPowersave", "cpuGovernor", "commit", "piCommit",
-          "codeSha", "gatewayPort", "contract", "chainId", "tls", "merchant_location", "mode", "utc"]
+          "codeSha", "gatewayPort", "contract", "chainId", "tls", "merchant_location", "attestor_rate_factor", "mode",
+          "utc"]
 BUYER_LAYER = {"bad_sensor_signature", "count_mismatch", "reading_hash_mismatch", "wrong_tower", "wrong_channel",
                "serviceRef_mismatch_buyer", "bad_deadline", "amount_mismatch_buyer"}
 
@@ -79,9 +98,11 @@ def say(msg: str) -> None:
     print(msg, flush=True)
 
 
-def provision(reps: int, max_spend: int) -> None:
+def provision(reps: int, max_spend: int, only: list[str] | None = None) -> None:
     wanted = []
     for case, c in CASES.items():
+        if only and case not in only:
+            continue
         prof = get_profile(stack.PAIRS[c["pair"]]["profile"])
         dep = DEPOSIT_UNITS * prof.price_wei // prof.price_per_units
         wanted += [(c["pair"], dep, f"{case} rep {r}") for r in range(reps)]
@@ -130,6 +151,9 @@ def run(seed: int, only: list[str] | None) -> int:
                     "merchant_location": ms[pair]["location"],
                     "utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             say(f"  trial {i}/{len(ts)}: {t['case']} rep {t['rep']}  {t['channel']}")
+            if "rate" in c:  # the agreeing attestor's meter runs at the trial's rate on this channel
+                stack.merchant_post(pair, "/rate", {"channel": t["channel"], "factor": c["rate"]})
+                base["attestor_rate_factor"] = round(c["rate"], 4)
             if "fault" in c:
                 f = stack.merchant_post(pair, "/fault", {"channel": t["channel"], **c["fault"]})
                 base["sensor_instance"] = f"{f['merchant']}:{stack.PAIRS[pair]['merchant_port']}"
@@ -232,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("provision")
     p.add_argument("--reps", type=int, default=3)
     p.add_argument("--max-spend-wei", type=int, required=True)
+    p.add_argument("--only", default=None, help="comma-separated case names")
     r = sub.add_parser("run")
     r.add_argument("--seed", type=int, required=True)
     r.add_argument("--only", default=None, help="comma-separated case names")
@@ -239,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     v.add_argument("--rpc-var", default=None, help="env variable of an independent RPC (default RPC_URL)")
     a = ap.parse_args(argv)
     if a.cmd == "provision":
-        provision(a.reps, a.max_spend_wei)
+        provision(a.reps, a.max_spend_wei, a.only.split(",") if a.only else None)
         return 0
     if a.cmd == "run":
         return run(a.seed, a.only.split(",") if a.only else None)

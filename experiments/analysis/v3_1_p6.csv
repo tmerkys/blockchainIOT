@@ -1,0 +1,2 @@
+n,ok,latency_n,latency_mean,latency_sd,latency_ci95_half,latency_ci_low,latency_ci_high,latency_median,latency_min,latency_max,span_s,payments_per_s,blocks,settlements_per_block_mean,settlements_per_block_max
+30,30,30,929.6056666666666,86.47931216843968,32.29190586631481,897.3137608003518,961.8975725329814,960.8525,762.85,1024.082,33.196643590927124,0.9037058194702313,30,1.0,1

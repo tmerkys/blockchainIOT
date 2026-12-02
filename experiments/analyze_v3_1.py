@@ -76,7 +76,13 @@ def p1(d: pd.DataFrame, out: Path, plots: bool) -> dict[str, Any]:
         comp.append({"profile": prof, "n": len(g), **{c: g[c].astype(float).mean() for c in COMPONENTS if c in g}})
         gas.append({"profile": prof, "n": len(g), "gasUsed_mean": g["gasUsed"].mean(), "gasUsed_min": g["gasUsed"].min(),
                     "gasUsed_max": g["gasUsed"].max(), "l1Fee_median": pd.to_numeric(g["l1Fee"]).median(),
-                    "fee_wei_median": fee(g).median(), "fee_wei_mean": fee(g).mean()})
+                    "fee_wei_median": fee(g).median(), "fee_wei_mean": fee(g).mean(),
+                    # later settles only (nonce > 1): the first settle on a channel writes fresh storage
+                    # (~112k gas) and would dominate a mean of 30
+                    "later_n": int((g["nonce"] > 1).sum()), "later_gasUsed_mean": g.loc[g["nonce"] > 1, "gasUsed"].mean(),
+                    "later_gasUsed_min": g.loc[g["nonce"] > 1, "gasUsed"].min(),
+                    "later_gasUsed_max": g.loc[g["nonce"] > 1, "gasUsed"].max(),
+                    "first_gasUsed": g.loc[g["nonce"] == 1, "gasUsed"].mean()})
     ctrl = ok[ok["profile"] == CONTROL]
     for prof, g in ok.groupby("profile"):
         if prof == CONTROL or ctrl.empty:
@@ -84,6 +90,10 @@ def p1(d: pd.DataFrame, out: Path, plots: bool) -> dict[str, Any]:
         for col in ("latency_ms", "gasUsed"):
             if len(g) > 1 and len(ctrl) > 1:
                 wl.append({"profile": prof, "vs": CONTROL, "measure": col, **welch(ctrl[col], g[col])})
+        gl, cl = g[g["nonce"] > 1], ctrl[ctrl["nonce"] > 1]
+        if len(gl) > 1 and len(cl) > 1:
+            wl.append({"profile": prof, "vs": CONTROL, "measure": "gasUsed (later settles, nonce > 1)",
+                       **welch(cl["gasUsed"], gl["gasUsed"])})
     status = d.groupby(["profile", "status"]).size().unstack(fill_value=0)
     pd.DataFrame(lat).to_csv(out / "v3_1_p1_latency.csv", index=False)
     pd.DataFrame(comp).to_csv(out / "v3_1_p1_components.csv", index=False)

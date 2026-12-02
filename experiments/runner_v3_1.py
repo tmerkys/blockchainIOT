@@ -163,7 +163,7 @@ def p1(a: argparse.Namespace) -> int:
     idx = 0
     try:
         for rnd in range(1, a.rounds + 1):
-            order = list(P1_PAIRS)
+            order = list(a.pairs.split(",")) if a.pairs else list(P1_PAIRS)
             rng.shuffle(order)
             for pos, pair in enumerate(order, 1):
                 if not b.guard():
@@ -178,7 +178,7 @@ def p1(a: argparse.Namespace) -> int:
                 cmd = pi_cmd(pair, ch[pair]["channel"],
                              f"{script} --n {a.batch} --expect-iface {stack.CFG['expect_iface']} --gap-min 2 --gap-max 4 "
                              f"--timeout 150 --seed {seed} --tag g4-P1-{b.session}-{pair}-r{rnd}")
-                say(f"  P1 round {rnd}/{a.rounds} {pos}/4 {pair}")
+                say(f"  P1 round {rnd}/{a.rounds} {pos}/{len(order)} {pair}")
                 b.run(pair, ch[pair], cmd, b.meta(pair, ch[pair], round=rnd, order_in_round=pos, batch_index=idx,
                                                      seed=seed))
                 last_end[pair] = time.monotonic()
@@ -331,6 +331,7 @@ def main(argv: list[str] | None = None) -> int:
     s1.add_argument("--batch", type=int, default=3)
     s1.add_argument("--seed", type=int, required=True)
     s1.add_argument("--max-spend-wei", type=int, required=True)
+    s1.add_argument("--pairs", default=None, help="subset of ev,toll,sensor,agent (dry checks only)")
     s2 = sub.add_parser("p2")
     s2.add_argument("--ticks", type=int, default=50)
     s2.add_argument("--seed", type=int, default=21)

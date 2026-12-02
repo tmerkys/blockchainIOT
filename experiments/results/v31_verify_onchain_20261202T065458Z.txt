@@ -1,0 +1,18 @@
+v3.1 G4 independent on-chain check, 20261202T065458Z, rpc var BASE_SEPOLIA_DEDICATED_RPC_URL (read-only)
+== v31_P1_20261202T054434Z.csv
+independent RPC host base-sepolia.g.alchemy.com; 120 claim(s)
+120/120 confirmed on chain
+== v31_P6_20261202T055711Z.csv
+independent RPC host base-sepolia.g.alchemy.com; 30 claim(s)
+30/30 confirmed on chain
+== closes (P1, P6, P2), --tx per close row
+v31_close_P1_20261202T055757Z.csv ev 0x31fF21f19eFb6A396B955399681590913cA31cBe nonce 31 1/1 confirmed on chain
+v31_close_P1_20261202T055757Z.csv toll 0x9dC8759cb0Fd92138e86842Cd03a34bD05Beb970 nonce 31 1/1 confirmed on chain
+v31_close_P1_20261202T055757Z.csv sensor 0x68231da9a81CC3488998CaC342a634386c30cb23 nonce 31 1/1 confirmed on chain
+v31_close_P1_20261202T055757Z.csv agent 0xAFc36B3cAfc161C13342e7E2849BaE443C510AFF nonce 31 1/1 confirmed on chain
+v31_close_P6_20261202T055851Z.csv ev 0x5A8028819370758Cab7d4A0c07B19016a61DD874 nonce 31 1/1 confirmed on chain
+v31_P2_20261202T055928Z.csv agent 0x1ACF4DC025509161FEb1B63Add428cA233063366 nonce 50 1/1 confirmed on chain
+v31_P2_20261202T055928Z.csv sensor 0xD4859921097690584420fb2BF2E84732Ed45B4D7 nonce 50 1/1 confirmed on chain
+v31_P2_20261202T055928Z.csv toll 0x45F6d3Bf4Da3220dA8528efeF8294908ABfA0436 nonce 50 1/1 confirmed on chain
+v31_P2_20261202T055928Z.csv ev 0x5A89f7a61584d7580e49F8f89D76580eeF826039 nonce 50 1/1 confirmed on chain
+== P3: see v31_P3_verify_20261202T065334Z.json

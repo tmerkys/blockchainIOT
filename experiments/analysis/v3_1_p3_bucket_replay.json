@@ -1,0 +1,44 @@
+{
+  "profile": "toll_scaled",
+  "limit_seg_per_s": 0.3611111111111111,
+  "bucket_cap_segments": 10.833333333333334,
+  "attestor_refuses_at_s": 8.98,
+  "cases": [
+    {
+      "case": "full_bucket",
+      "mode": "unit_level",
+      "code": "implausible_rate",
+      "refused_at_s": 121.5,
+      "voucher": 54,
+      "last_committed_at_s": 119.25,
+      "segments_per_s": 0.4444
+    },
+    {
+      "case": "full_bucket",
+      "mode": "full_stack",
+      "code": "implausible_rate",
+      "refused_at_s": 31.5,
+      "voucher": 14,
+      "last_committed_at_s": 6.75,
+      "segments_per_s": 0.4444
+    },
+    {
+      "case": "fresh",
+      "mode": "unit_level",
+      "code": "implausible_rate",
+      "refused_at_s": 13.5,
+      "voucher": 6,
+      "last_committed_at_s": 11.25,
+      "segments_per_s": 0.4444
+    },
+    {
+      "case": "fresh",
+      "mode": "full_stack",
+      "code": "implausible_rate",
+      "refused_at_s": 13.5,
+      "voucher": 6,
+      "last_committed_at_s": 6.75,
+      "segments_per_s": 0.4444
+    }
+  ]
+}

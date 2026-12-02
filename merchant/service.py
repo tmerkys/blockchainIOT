@@ -21,6 +21,7 @@ accepted only from allowlisted addresses (the gateway; mTLS follows in F4).
 from __future__ import annotations
 
 import ipaddress
+import math
 import logging
 import os
 import threading
@@ -53,6 +54,13 @@ class MerchantRefused(Exception):
         self.code, self.reason = code, f"{code}: {reason}"
 
 
+class RateIn(BaseModel):
+    """v3.1 G4 P3 rate switch body (module level, so FastAPI resolves it: ai_errors #38b, #43)."""
+    model_config = ConfigDict(extra="forbid")
+    channel: str
+    factor: float
+
+
 @dataclass
 class MerchantConfig:
     private_key: str = field(repr=False)
@@ -66,6 +74,7 @@ class MerchantConfig:
     consent_ttl_s: int = 3600
     gain_seed: int | None = None
     sensor_fault: bool = False  # v3.1 D2: MERCHANT_SENSOR_FAULT=1, the sensorfault instance only
+    rate_switch: bool = False  # v3.1 G4 P3 "attestor agrees": MERCHANT_RATE_SWITCH=1, PC-local instances only
 
     @classmethod
     def from_env(cls, env: dict[str, str]) -> "MerchantConfig":
@@ -103,6 +112,7 @@ class MerchantConfig:
             consent_ttl_s=int(env.get("MERCHANT_CONSENT_TTL_S", "3600")),
             gain_seed=int(env["MERCHANT_GAIN_SEED"]) if env.get("MERCHANT_GAIN_SEED") else None,
             sensor_fault=(env.get("MERCHANT_SENSOR_FAULT") or "").strip() == "1",
+            rate_switch=(env.get("MERCHANT_RATE_SWITCH") or "").strip() == "1",
         )
 
 
@@ -169,6 +179,8 @@ class Merchant:
             self.seller = SensorSeller(self, clock=clock, fault_enabled=config.sensor_fault)
         elif config.sensor_fault:
             raise SystemExit("MERCHANT_SENSOR_FAULT=1 is only for a seller-first (sensor) instance")
+        if config.rate_switch and self.profile.first_signer != "buyer":
+            raise SystemExit("MERCHANT_RATE_SWITCH=1 is only for a buyer-first attestor (toll / agent)")
         self._chans: dict[str, _Chan] = {}
         self._lock = threading.Lock()
 
@@ -224,15 +236,31 @@ class Merchant:
                     raise MerchantRefused("session_reused", f"session {session!r} already ended on this channel")
                 closed_dev, closed_mer = st.closed_dev + st.last_dev, st.closed_mer + st.last_mer
                 not_before = st.last_seen
-            units_mer = self.meter.reading(channel, session, not_before=not_before)
-            total_dev, total_mer = closed_dev + units_dev, closed_mer + units_mer
+            # Exact per-session readings are summed; a counter floors only the CHANNEL total (whole
+            # segments / requests over the channel's whole service). Flooring each session's reading
+            # lost up to one unit per session, so an honest multi-session channel drifted past the
+            # one-unit allowance (P1 dry run 2026-12-02, ai_errors #46).
+            units_exact = self.meter.reading(channel, session, not_before=not_before, exact=True)
+            units_mer = float(math.floor(units_exact)) if p.counter else units_exact  # reply: as before
+            total_dev, total_mer = closed_dev + units_dev, closed_mer + units_exact
+            if p.counter:
+                total_mer = float(math.floor(total_mer))
             allowed = p.meter_tolerance * total_mer + p.meter_timing_allowance_units
-            if abs(total_dev - total_mer) > allowed:
+            # Under-claims only (device < merchant), counters only: each FINISHED session may leave
+            # less than one unit unbilled, the partial unit in progress when it ended (the device
+            # bills whole units; the merchant's exact sum keeps the fraction). This adds no room for
+            # over-claims, which stay bounded at channel level as before (#15, #46).
+            finished = (len(st.finished) + (session != st.session_id)) if st is not None else 0
+            under_slack = finished if p.counter else 0
+            diff = total_dev - total_mer
+            if diff > allowed or -diff > allowed + under_slack:
                 raise MerchantRefused(
                     "meter_mismatch",
                     f"channel total: device {total_dev} {p.unit} vs merchant {total_mer:.0f} {p.unit}: "
-                    f"differs by {total_dev - total_mer:+.0f}, allowed ±{allowed:.0f} "
-                    f"({p.meter_tolerance:.2%} + {p.meter_timing_allowance_units:.0f})",
+                    f"differs by {diff:+.0f}, allowed "
+                    f"{f'±{allowed:.0f}' if not under_slack else f'+{allowed:.0f} / -{allowed + under_slack:.0f}'} "
+                    f"({p.meter_tolerance:.2%} + {p.meter_timing_allowance_units:.0f}"
+                    f"{f'; {under_slack} finished sessions' if under_slack else ''})",
                 )
 
             # --- the amount is what the device's units cost, from the session baseline --
@@ -257,7 +285,7 @@ class Merchant:
                 st.last_nonce, st.last_amount, st.last_ref, st.last_sig = v.nonce, amount, bytes(v.serviceRef), sig
                 st.session_id, st.session_baseline = session, baseline
             st.closed_dev, st.closed_mer = closed_dev, closed_mer
-            st.last_dev, st.last_mer, st.last_seen = units_dev, units_mer, now
+            st.last_dev, st.last_mer, st.last_seen = units_dev, units_exact, now
             return self._reply(sig, units_dev, units_mer)
 
     def _sign(self, v: Voucher) -> str:
@@ -347,6 +375,19 @@ def create_app(merchant: Merchant) -> FastAPI:
             log.warning("sensor fault set: %s", req.model_dump())
             return merchant.seller.set_fault(req)
 
+    if merchant.config.rate_switch:
+
+        @app.post("/rate")
+        def rate(req: RateIn) -> dict[str, Any]:
+            """v3.1 G4 P3: the service on this channel really runs at `factor` x nominal, so this
+            attestor's own meter agrees with a device at that rate. Exists ONLY on an instance
+            started with MERCHANT_RATE_SWITCH=1 (PC-local "attestor agrees" instances)."""
+            if not 0.1 <= req.factor <= 10.0:
+                raise MerchantRefused("bad_rate", "factor must be in [0.1, 10]")
+            log.warning("attestor rate set: %s", req.model_dump())
+            merchant.meter.set_factor(req.channel, req.factor)
+            return {"channel": to_checksum_address(req.channel), "factor": req.factor, "merchant": merchant.address}
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         c = merchant.config
@@ -355,6 +396,8 @@ def create_app(merchant: Merchant) -> FastAPI:
                "time": time.time()}
         if c.sensor_fault:
             out["sensorFault"] = True
+        if c.rate_switch:
+            out["rateSwitch"] = True
         return out
 
     return app

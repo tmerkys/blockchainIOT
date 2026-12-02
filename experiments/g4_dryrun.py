@@ -76,6 +76,8 @@ def up() -> None:
                  "MERCHANT_LOCATION": "pc_dry_run"}
         if pair == "sensorfault":
             lines["MERCHANT_SENSOR_FAULT"] = "1"
+        if p.get("pc_local"):  # P3 "attestor agrees" pairs: as experiments/rate_attestors.py
+            lines.update({"MERCHANT_RATE_SWITCH": "1", "MERCHANT_LOCATION": stack.PC_LOCATION})
         f = DRY / f"merchant-{pair}.env"
         f.write_text("".join(f"{k}={v}\n" for k, v in lines.items()), encoding="utf-8")
         log = open(DRY / f"merchant-{pair}.log", "w", encoding="utf-8")

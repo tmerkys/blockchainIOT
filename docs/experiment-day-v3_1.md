@@ -1,6 +1,8 @@
 # Experiment day v3.1 (G4): plan P1–P6
 
-Plan for `docs/prototype_v3_1_spec.md` §G4. **Nothing in this document has been run live.** Numbers below
+Plan for `docs/prototype_v3_1_spec.md` §G4. **Run live on 2026-12-02** (P1 → P6 → closes → P2 → P3, 45 P3 trials
+after the author's additions; results in `docs/report_v3_1.md`, log in `docs/measurements.md`). The text below
+is the plan as written before the day, kept unchanged apart from this note. Numbers below
 come from files in the repo (cited); everything else is a plan or a hypothesis. Branch `v3.1-profiles`.
 
 ## 0. Fixed conditions (every live session)

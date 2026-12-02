@@ -68,7 +68,18 @@ PAIRS: dict[str, dict[str, Any]] = {
     "agent": {"profile": "agent_compute_scaled", "port": 8023, "merchant_port": 8130, "unit": "magis-merchant@agent"},
     "sensorfault": {"profile": "sensor_data_scaled", "port": 8024, "merchant_port": 8121,
                     "unit": "magis-merchant@sensorfault"},
+    # P3 "attestor agrees" (author, 2026-12-02): attestors whose own meter runs at the trial's rate
+    # (MERCHANT_RATE_SWITCH=1), on THIS PC, plain HTTP on 127.0.0.1, throwaway keys
+    # (experiments/rate_attestors.py); never on the Pi. merchant_location = pc_rate_attestor.
+    "tollrate": {"profile": "toll_scaled", "port": 8025, "merchant_port": 8111, "unit": None, "pc_local": True},
+    "agentrate": {"profile": "agent_compute_scaled", "port": 8026, "merchant_port": 8131, "unit": None,
+                  "pc_local": True},
 }
+PC_LOCATION = "pc_rate_attestor"
+
+
+def plain(pair: str) -> bool:
+    return bool(CFG["merchant_plain_http"] or PAIRS[pair].get("pc_local"))
 PI_REPO = "~/magis"
 SYNC_DIRS = ("device", "shared", "config", "merchant", "experiments", "gateway", "deploy", "scripts")
 HASHED = ("device", "shared", "config", "merchant")  # the code that runs on the Pi
@@ -79,8 +90,9 @@ def say(msg: str) -> None:
 
 
 def merchant_url(pair: str) -> str:
-    scheme = "http" if CFG["merchant_plain_http"] else "https"
-    return f"{scheme}://{CFG['merchant_host']}:{PAIRS[pair]['merchant_port']}"
+    scheme = "http" if plain(pair) else "https"
+    host = "127.0.0.1" if PAIRS[pair].get("pc_local") else CFG["merchant_host"]
+    return f"{scheme}://{host}:{PAIRS[pair]['merchant_port']}"
 
 
 def merchant_client(pair: str):
@@ -89,7 +101,7 @@ def merchant_client(pair: str):
     certs = REPO_ROOT / "certs"
     return MerchantClient.from_config(merchant_url(pair), ca=str(certs / "ca.pem"),
                                       cert=str(certs / "gateway-client.pem"), key=str(certs / "gateway-client.key"),
-                                      allow_plain=CFG["merchant_plain_http"])
+                                      allow_plain=plain(pair))
 
 
 def merchant_health(pair: str) -> dict[str, Any]:
@@ -107,7 +119,11 @@ def merchant_post(pair: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
     return r.json()
 
 
-def idle_pairs(active: str, used: tuple[str, ...] = ("ev", "toll", "sensor", "agent", "sensorfault")) -> str:
+def idle_pairs(active: str, used: tuple[str, ...] | None = None) -> str:
+    """The OTHER gateway pairs running right now (from the stack's state), '|'-joined."""
+    if used is None:
+        f = STATE_DIR / "state.json"
+        used = tuple(json.loads(f.read_text(encoding="utf-8"))["pids"]) if f.exists() else tuple(PAIRS)
     return "|".join(p for p in used if p != active)
 
 
@@ -132,14 +148,17 @@ def gateway_env(pair: str, merchant_address: str) -> dict[str, str]:
            "MERCHANT_URL": merchant_url(pair), "MERCHANT_ADDRESS": merchant_address}
     if CFG["rpc_url"]:
         env["RPC_URL"] = CFG["rpc_url"]
-    if CFG["merchant_plain_http"]:
+    if plain(pair):
         env["GATEWAY_MERCHANT_PLAIN_HTTP"] = "1"
     return env
 
 
 def start(pairs: list[str]) -> None:
     STATE_DIR.mkdir(exist_ok=True)
-    state: dict[str, Any] = {"pids": {}, "merchants": {}}
+    f = STATE_DIR / "state.json"  # merge: pairs may be started in two steps (P3 rate pairs later)
+    state: dict[str, Any] = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {"pids": {}, "merchants": {}}
+    if set(pairs) & set(state["pids"]):
+        raise SystemExit(f"already started: {sorted(set(pairs) & set(state['pids']))}; stop first")
     for pair in pairs:
         h = merchant_health(pair)
         want = PAIRS[pair]["profile"]
@@ -149,6 +168,10 @@ def start(pairs: list[str]) -> None:
                              f"expected {want} / {CFG['chain_id']} / {CFG['v3_contract']}")
         if bool(h.get("sensorFault")) != (pair == "sensorfault"):
             raise SystemExit(f"{pair}: merchant sensorFault={h.get('sensorFault')}; only sensorfault may have it")
+        if bool(h.get("rateSwitch")) != bool(PAIRS[pair].get("pc_local")):
+            raise SystemExit(f"{pair}: merchant rateSwitch={h.get('rateSwitch')}; only the PC-local pairs may have it")
+        if PAIRS[pair].get("pc_local") and h["location"] != PC_LOCATION:
+            raise SystemExit(f"{pair}: location {h['location']!r}, expected {PC_LOCATION!r}")
         state["merchants"][pair] = {"address": h["merchant"], "payout": h["payout"], "location": h["location"]}
         log = open(STATE_DIR / f"gateway-{pair}.log", "w", encoding="utf-8")
         flags = 0x00000008 | 0x00000200 if os.name == "nt" else 0
@@ -174,7 +197,10 @@ def status(pairs: list[str] | None = None) -> dict[str, Any]:
     from shared.tls import get_json
 
     out, ok = {}, True
-    for pair in pairs or list(PAIRS):
+    if pairs is None:
+        f = STATE_DIR / "state.json"
+        pairs = list(json.loads(f.read_text(encoding="utf-8"))["pids"]) if f.exists() else list(PAIRS)
+    for pair in pairs:
         try:
             h = get_json(f"https://127.0.0.1:{PAIRS[pair]['port']}/health", timeout=15)
             link = h.get("merchantLink") or {}
@@ -245,7 +271,7 @@ def open_channels(block: str, wanted: list[tuple[str, int, str]], max_spend: int
             say(f"  budget: the next open would pass --max-spend-wei {max_spend} (spent {spent}); stopping")
             break
         e = {**env, "MERCHANT_URL": merchant_url(pair)}
-        if CFG["merchant_plain_http"]:
+        if plain(pair):
             e["GATEWAY_MERCHANT_PLAIN_HTTP"] = "1"
         merchant, consent, deadline = merchant_consent(e, device=device, gateway=gateway.address, payout=payout,
                                                        chain_id=int(CFG["chain_id"]), contract=CFG["v3_contract"],
@@ -333,7 +359,10 @@ def sync_pi() -> None:
         subprocess.run(["git", "bundle", "create", str(b), branch], cwd=REPO_ROOT, check=True, capture_output=True)
         subprocess.run(["scp", "-q", "-o", "BatchMode=yes", str(b), "magis-pi:/tmp/g4.bundle"], check=True)
     # untracked Pi files that the new commit tracks would block the checkout: move them aside (kept)
+    # The Pi's tracked-file changes are the previous sync's copies of then-uncommitted PC files; once
+    # the author commits them, checkout refuses to overwrite them. Stash (recoverable), never discard.
     ssh(f"cd {PI_REPO} && git fetch -q /tmp/g4.bundle {branch}:refs/remotes/bundle/{branch} && "
+        f"{{ git diff --quiet || git stash push -q -m \"g4 sync-pi $(date -u +%Y%m%dT%H%M%SZ)\"; }} && "
         f"mkdir -p ~/pi_untracked_backup && for f in $(git ls-files --others --exclude-standard); do "
         f"if git cat-file -e refs/remotes/bundle/{branch}:$f 2>/dev/null; then "
         f"mkdir -p ~/pi_untracked_backup/$(dirname $f) && mv $f ~/pi_untracked_backup/$f; fi; done && "
@@ -404,21 +433,27 @@ def check(block: str, pairs: list[str], *, live: bool) -> bool:
     item("route_wlan0", f"dev {CFG['expect_iface']}" in route, route.splitlines()[0] if route else "")
     chrony = ssh("chronyc tracking | grep -E 'Reference ID|System time'").strip().replace("\n", "; ")
     item("chrony_pi", "Reference ID" in chrony, chrony)
+    # PC <-> Pi offset, diagnostic only (latency_ms is measured on the Pi; the decomposition shifts
+    # gateway marks by each row's clock_offset_ms; docs/measurements.md "Clock note")
+    r = subprocess.run([sys.executable, str(REPO_ROOT / "scripts" / "clock_probe.py"), "--samples", "30"],
+                       cwd=REPO_ROOT, capture_output=True, text=True, timeout=120)
+    probe = next((json.loads(x) for x in r.stdout.splitlines() if x.startswith("{")), None)
+    item("clock_probe_pi_minus_pc_ms", probe is not None, probe)
     if live:
-        units = " ".join(PAIRS[p]["unit"] for p in pairs)
+        units = " ".join(PAIRS[p]["unit"] for p in pairs if PAIRS[p]["unit"])
         act = ssh(f"systemctl is-active {units} || true").split()
         item("merchant_units", all(a == "active" for a in act), dict(zip(units.split(), act)))
     ms = {}
     for p in pairs:
         try:
             h = merchant_health(p)
-            ms[p] = {"profile": h["profile"], "merchant": h["merchant"], "sensorFault": h.get("sensorFault", False)}
+            ms[p] = {"profile": h["profile"], "merchant": h["merchant"], "sensorFault": h.get("sensorFault", False),
+                     "rateSwitch": h.get("rateSwitch", False), "location": h["location"]}
         except Exception as exc:  # noqa: BLE001
             ms[p] = f"DOWN {type(exc).__name__}"
     item("merchants_health", all(isinstance(v, dict) and v["profile"] == PAIRS[k]["profile"] for k, v in ms.items()), ms)
     st = status(pairs)
-    want_link = "plain" if CFG["merchant_plain_http"] else "mtls"
-    item("gateways", st["_ok"] and all(st[p].get("merchantLink") in (want_link, "off" if want_link == "plain" else want_link)
+    item("gateways", st["_ok"] and all(st[p].get("merchantLink") in (("plain", "off") if plain(p) else ("mtls",))
                                        for p in pairs), {p: st[p] for p in pairs})
     if live:
         out = RESULTS / f"preflight_v3_1_{block}_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"

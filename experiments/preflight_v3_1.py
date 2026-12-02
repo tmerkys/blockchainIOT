@@ -72,7 +72,8 @@ def plan() -> dict[str, dict[str, Any]]:
     b["P2"] = {"opens": 4, "settles": 0, "closes": 4,
                "deposits": {pid: deposit(pid, P2_TICKS) for pid in PROFILES_P1}}
     # P3: fresh channel per trial, hold path only (no settle, no close); tiny deposits.
-    p3_trials = {"toll_scaled": 4 * 3, "sensor_data_scaled": 4 * 3, "agent_compute_scaled": 4 * 3}
+    # experiments/p3_violations.py CASES: toll 6, agent 5, sensor 4 cases (incl. "attestor agrees"), 3 reps
+    p3_trials = {"toll_scaled": 6 * 3, "sensor_data_scaled": 4 * 3, "agent_compute_scaled": 5 * 3}
     b["P3"] = {"opens": sum(p3_trials.values()), "settles": 0, "closes": 0,
                "deposits": {f"{pid} x{n}": n * (P3_TRIAL_UNITS * get_profile(pid).price_wei
                                                   // get_profile(pid).price_per_units) for pid, n in p3_trials.items()},
