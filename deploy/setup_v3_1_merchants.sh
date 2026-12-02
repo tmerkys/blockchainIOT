@@ -3,8 +3,11 @@
 #
 # Adds three merchant-role services next to the v3 one (magis-merchant, ev_charging_scaled, :8100):
 #   magis-merchant@toll    toll_scaled     :8110   toll operator
-#   magis-merchant@sensor  sensor_data     :8120   the sensor (seller-first)
-#   magis-merchant@agent   agent_compute   :8130   edge server
+#   magis-merchant@sensor  sensor_data_scaled    :8120   the sensor (seller-first)        (G4 decision D1)
+#   magis-merchant@agent   agent_compute_scaled  :8130   edge server                      (G4 decision D1)
+#   magis-merchant@sensorfault sensor_data_scaled :8121  DISHONEST sensor for P3 only (decision D2): its own
+#                          throwaway key, MERCHANT_SENSOR_FAULT=1 in ITS env file only (the honest instances
+#                          never get it; the service refuses the flag on a buyer-first profile)
 # Each has its OWN key, generated here as the `merchant` user straight into its env file
 # (merchant/keygen.py; only the address is printed), and the v3 settings: same contract,
 # chain, payout, allowlist and TLS material (/etc/magis-merchant/tls; the certificate names the
@@ -30,7 +33,7 @@ chown -R root:merchant "$APP"
 chmod -R u=rwX,g=rX,o= "$APP"
 
 echo "== 2. env files and keys"
-for spec in toll:toll_scaled:8110 sensor:sensor_data:8120 agent:agent_compute:8130; do
+for spec in toll:toll_scaled:8110 sensor:sensor_data_scaled:8120 agent:agent_compute_scaled:8130 sensorfault:sensor_data_scaled:8121; do
   name=${spec%%:*}; rest=${spec#*:}; profile=${rest%%:*}; port=${rest#*:}
   env=$ETC/$name.env
   if [ -e "$env" ]; then
@@ -47,22 +50,26 @@ for spec in toll:toll_scaled:8110 sensor:sensor_data:8120 agent:agent_compute:81
   # checks without printing anything secret: one key line, mode 600, owner merchant
   [ "$(grep -cE '^MERCHANT_PRIVATE_KEY=0x[0-9a-fA-F]{64}$' "$env")" = 1 ] || { echo "  $name: key line check FAILED"; exit 1; }
   [ "$(stat -c '%a %U' "$env")" = "600 merchant" ] || { echo "  $name: mode/owner check FAILED"; exit 1; }
+  # D2: the fault flag exists only in the sensorfault env file
+  if [ "$name" = sensorfault ]; then grep -qx 'MERCHANT_SENSOR_FAULT=1' "$env" || { echo "  sensorfault: flag missing"; exit 1; }
+  else ! grep -q '^MERCHANT_SENSOR_FAULT=' "$env" || { echo "  $name: has a fault flag: FAILED"; exit 1; }; fi
 done
 
 echo "== 3. systemd"
 cp "$REPO/deploy/merchant@.service" /etc/systemd/system/magis-merchant@.service
 systemctl daemon-reload
 systemctl restart magis-merchant
-for name in toll sensor agent; do
+for name in toll sensor agent sensorfault; do
   systemctl enable --now "magis-merchant@$name"
+  systemctl restart "magis-merchant@$name"  # picks up the code copied in step 1
 done
 sleep 4
-for unit in magis-merchant magis-merchant@toll magis-merchant@sensor magis-merchant@agent; do
+for unit in magis-merchant magis-merchant@toll magis-merchant@sensor magis-merchant@agent magis-merchant@sensorfault; do
   echo "  $unit: $(systemctl is-active "$unit")"
 done
-echo "== 4. listening ports (expect 8100 8110 8120 8130)"
-ss -ltn | grep -E ':81(0|1|2|3)0 ' || true
+echo "== 4. listening ports (expect 8100 8110 8120 8121 8130)"
+ss -ltn | grep -E ':81(00|10|20|21|30) ' || true
 echo "== done. Addresses again (no keys):"
-for name in toll sensor agent; do
+for name in toll sensor agent sensorfault; do
   echo "  $name: $(cd "$APP" && sudo -u merchant "$VENV/bin/python" -m merchant.keygen --address "$ETC/$name.env")"
 done

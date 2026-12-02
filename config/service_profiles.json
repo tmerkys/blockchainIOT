@@ -95,6 +95,21 @@
     "max_amount_per_window": null,
     "first_signer": "seller"
   },
+  "sensor_data_scaled": {
+    "description": "sensor_data at a SCALED price for testnet runs (1e10 wei per reading = sensor_data / 100; v3.1 G4 decision D1), so P3 deposits stay small. Everything else identical to sensor_data. Never report its wei amounts as sensor_data prices.",
+    "unit": "reading",
+    "display_unit": "reading",
+    "units_per_display_unit": 1,
+    "price": {"wei": 10000000000, "per_units": 1},
+    "service_ref": "reading_tower_count_timestamp_v1",
+    "simulator": {"kind": "sensor_sampler", "sample_interval_s": 2.0, "tower_id": "magis-tower-01",
+                  "jitter": 0.0, "charger_seed": "magis-sensor-v3.1"},
+    "max_units_per_second": 0.5,
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "max_amount_per_window": null,
+    "first_signer": "seller"
+  },
   "agent_compute": {
     "description": "An AI agent buys compute (v3.1 G3): the agent script (device role) pays per request; the edge server (merchant role) counts served requests exactly. Nominal 1 request / 2 s; server limit 1 request/s; budget 40 requests per sliding 60 s.",
     "unit": "request",
@@ -109,6 +124,22 @@
     "burst_capacity_s": 30.0,
     "merchant_allowance_units": 1,
     "max_amount_per_window": {"window_s": 60, "max_wei": 40000000000000},
+    "first_signer": "buyer"
+  },
+  "agent_compute_scaled": {
+    "description": "agent_compute at a SCALED price for testnet runs (1e10 wei per request = agent_compute / 100; v3.1 G4 decision D1), budget scaled the same way (40 requests = 4e11 wei per sliding 60 s). Everything else identical to agent_compute. Never report its wei amounts as agent_compute prices.",
+    "unit": "request",
+    "display_unit": "request",
+    "units_per_display_unit": 1,
+    "price": {"wei": 10000000000, "per_units": 1},
+    "service_ref": "session_requests_timestamp_v1",
+    "simulator": {"kind": "request_counter", "requests_per_s": 0.5, "jitter": 0.0, "meter_noise": 0.0,
+                  "charger_seed": "magis-edge-v3.1"},
+    "max_units_per_second": 1.0,
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "merchant_allowance_units": 1,
+    "max_amount_per_window": {"window_s": 60, "max_wei": 400000000000},
     "first_signer": "buyer"
   }
 }

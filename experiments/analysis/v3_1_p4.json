@@ -1,0 +1,178 @@
+{
+  "taken_utc": "2026-12-02T00:20:37+00:00",
+  "reference": "costs_2026-10-14.json",
+  "reference_blocks": {
+    "eth-mainnet": 26192178,
+    "base-mainnet": 52604441
+  },
+  "nodes": {
+    "eth-mainnet": "https://eth.drpc.org",
+    "base-mainnet": "https://mainnet.base.org"
+  },
+  "nodes_2026_10_14": {
+    "eth-mainnet": "https://ethereum-rpc.publicnode.com",
+    "base-mainnet": "https://mainnet.base.org"
+  },
+  "reps": 5,
+  "rule": "deploy exact; else diff multiple of 12 (6 for mean-of-two labels ['open', 'settle']) and |diff| <= 48",
+  "validation_ok": true,
+  "v3_testnet_control": {
+    "deploy": {
+      "simulated_mean": 2290527,
+      "measured_e1": 2290527,
+      "diff": 0,
+      "ok": true
+    },
+    "open_first": {
+      "simulated_mean": 195929.6,
+      "measured_e1": 195968,
+      "diff": -38.39999999999418,
+      "ok": true
+    },
+    "open": {
+      "simulated_mean": 178829.6,
+      "measured_e1": 178868,
+      "diff": -38.39999999999418,
+      "ok": true
+    },
+    "settle_first_newmerchant": {
+      "simulated_mean": 137092.2,
+      "measured_e1": 137097,
+      "diff": -4.7999999999883585,
+      "ok": true
+    },
+    "settle": {
+      "simulated_mean": 77903,
+      "measured_e1": 77909,
+      "diff": -6,
+      "ok": true
+    },
+    "close_after_settles": {
+      "simulated_mean": 93315,
+      "measured_e1": 93327,
+      "diff": -12,
+      "ok": true
+    },
+    "close_only": {
+      "simulated_mean": 127519.8,
+      "measured_e1": 127515,
+      "diff": 4.80000000000291,
+      "ok": true
+    }
+  },
+  "eth_fee_history_check": {
+    "recomputed": {
+      "blocks": 7201,
+      "median": 116328938,
+      "p10": 67000000,
+      "p90": 821555040
+    },
+    "stored": {
+      "blocks": 7201,
+      "median": 116328938,
+      "p10": 67000000,
+      "p90": 821555040
+    },
+    "equal": true
+  },
+  "base_l1_fee": {
+    "v3": {
+      "deploy": {
+        "samples": 25,
+        "median": 35342310843,
+        "p10": 28284375997,
+        "p90": 198436662425,
+        "tx_bytes": 11492
+      },
+      "open": {
+        "samples": 25,
+        "median": 2139487881,
+        "p10": 1712227588,
+        "p90": 12012594092,
+        "tx_bytes": 446
+      },
+      "settle": {
+        "samples": 25,
+        "median": 2862766653,
+        "p10": 2291066047,
+        "p90": 16073591298,
+        "tx_bytes": 760
+      },
+      "settle_first": {
+        "samples": 25,
+        "median": 2862766653,
+        "p10": 2291066047,
+        "p90": 16073591298,
+        "tx_bytes": 760
+      },
+      "close_only": {
+        "samples": 25,
+        "median": 2875130393,
+        "p10": 2300960722,
+        "p90": 16143010054,
+        "tx_bytes": 760
+      },
+      "close_after_settles": {
+        "samples": 25,
+        "median": 2899857872,
+        "p10": 2320750071,
+        "p90": 16281847565,
+        "tx_bytes": 760
+      }
+    },
+    "single_sig_payout": {
+      "deploy": {
+        "samples": 25,
+        "median": 34149209962,
+        "p10": 27329539906,
+        "p90": 191737752503,
+        "tx_bytes": 10830
+      },
+      "open": {
+        "samples": 25,
+        "median": 2133306011,
+        "p10": 1707280251,
+        "p90": 11977884714,
+        "tx_bytes": 445
+      },
+      "settle": {
+        "samples": 25,
+        "median": 1947849915,
+        "p10": 1558860133,
+        "p90": 10936603379,
+        "tx_bytes": 440
+      },
+      "settle_first": {
+        "samples": 25,
+        "median": 1935486176,
+        "p10": 1548965459,
+        "p90": 10867184623,
+        "tx_bytes": 440
+      },
+      "close_only": {
+        "samples": 25,
+        "median": 1935486176,
+        "p10": 1548965459,
+        "p90": 10867184623,
+        "tx_bytes": 440
+      },
+      "close_after_settles": {
+        "samples": 25,
+        "median": 1947849915,
+        "p10": 1558860133,
+        "p90": 10936603379,
+        "tx_bytes": 440
+      }
+    },
+    "v2_check": {
+      "settle": {
+        "samples": 25,
+        "median": 2875130393,
+        "p10": 2300960722,
+        "p90": 16143010054,
+        "tx_bytes": 760
+      }
+    }
+  },
+  "eth_eur": 2228.8582632351054
+}

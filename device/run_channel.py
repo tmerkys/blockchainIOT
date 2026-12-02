@@ -166,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     # --- v3 E3: one CSV row per voucher ----------------------------------------------
     e3_fields = ["tag", "kind", "nonce", "cumulativeUnits", "cumulativeAmount", "t0_wall", "signing_ms",
                  "rtt_ms", "merchant_ms", "merchant_tls", "tls", "receipt", "t_receipt_verify_ms",
-                 "receipt_sign_ms", "reject_code", "txHash", "gasUsed", "l1Fee", "profile", "channel"]
+                 "receipt_sign_ms", "reject_code", "txHash", "gasUsed", "l1Fee", "profile", "channel",
+                 "effectiveGasPrice"]  # v3.1 G4 P2: the close fee from the row
     e3_file = open(args.csv, "x", newline="", encoding="utf-8") if args.csv else None
     e3_writer = csv.DictWriter(e3_file, fieldnames=e3_fields) if e3_file else None
     if e3_writer:
@@ -185,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
             "receipt_sign_ms": payload.get("receiptSignMs"), "reject_code": payload.get("code"),
             "txHash": payload.get("txHash"), "gasUsed": payload.get("gasUsed"), "l1Fee": payload.get("l1Fee"),
             "profile": config.profile_id, "channel": config.channel,
+            "effectiveGasPrice": payload.get("effectiveGasPrice"),
         })
         e3_file.flush()
 

@@ -1,0 +1,294 @@
+{
+  "utc": "2026-12-02T00:27:22+00:00",
+  "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+  "question": "docs/ai_errors.md #40: any results-v3 held voucher above its channel deposit?",
+  "vouchers_or_trials_examined": 305,
+  "above_deposit": 0,
+  "cases": [],
+  "files": {
+    "e3_v3_20261201T143539Z.csv": {
+      "vouchers": 200,
+      "max_ratio_to_deposit": 0.40591341,
+      "source": "cumulativeAmount, kind=held"
+    },
+    "e4_live_20261201T151211Z.csv": {
+      "vouchers": 18,
+      "max_ratio_to_deposit": 0.23431244666666667,
+      "source": "paid + claimed_units x price (upper bound per trial)"
+    },
+    "e4_livefresh_20261201T153047Z.csv": {
+      "vouchers": 18,
+      "max_ratio_to_deposit": 0.14959588,
+      "source": "paid + claimed_units x price (upper bound per trial)"
+    },
+    "e2_delay_aged_20261201T214148Z.csv": {
+      "vouchers": 10,
+      "max_ratio_to_deposit": 0.22684326,
+      "source": "paid + meter_units_last x price (last voucher of the session)"
+    },
+    "e2_delay_fresh_20261201T213145Z.csv": {
+      "vouchers": 50,
+      "max_ratio_to_deposit": 0.45006266666666667,
+      "source": "paid + meter_units_last x price (last voucher of the session)"
+    },
+    "e2_delay_fresh_20261201T214007Z.csv": {
+      "vouchers": 9,
+      "max_ratio_to_deposit": 0.4503566666666667,
+      "source": "paid + meter_units_last x price (last voucher of the session)"
+    }
+  },
+  "channels_read": {
+    "0x1c3236aA47A7155cAbA7955d7c7d1136C9d41138": {
+      "deposit": 20000000000000,
+      "paid": 8118268200000
+    },
+    "0xb94E29dB5E0e1Ca0F6BcbBE7bCf83Ca7649c3AEf": {
+      "deposit": 30000000000000,
+      "paid": 6280150800000
+    },
+    "0xB959B531A866468E3ED3C9F73A05dDf1a343F003": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0xa1C1988358F38a7f76F01ddD17Ea05BEe72312C9": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x178BC7eb3D9eba919483D18099FB01ACDBA1c813": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x59392c3D6D81769891208D53F1BE49075F0f55CF": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x8440060745911028AaE4E53755Cf609ec0c88E68": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x459247F28106D56484C181d232E275b59A27b89C": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x051C9239569C210E52dE4f02BAc97069B0C26E2B": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x72881AC2EC24506817058A42fE1e8ec0a0e4E7d4": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x8D3B67Ca43f71a35db5811642137BF61cBbA6153": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x2aa275c6BE2651438aa03faA95b0B83546aFeE44": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x907F6B9Cb452E70F627AA994515714C2713271E7": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x73d207c1AB9Bd322c8789f6a49f7704d59482506": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x6a4ED77A77A6EB82B6eaB902f17cD64ccf8561A7": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x44F46981663e966aCF7598B9744075f235422Ca1": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x87Dd09cC079D07500C73b98dD0D6Cb1235694ec5": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x0e1A5B8333a009d0995A557c673D84b1831AA0bf": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x2F8DE95424960eB5793d940E464c311CF12151DA": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0xdA6cfF072B92B0263a7540402A2c683427d15458": {
+      "deposit": 5000000000000,
+      "paid": 0
+    },
+    "0x6AEfff48007D85e08dD0cD307003346b332b4E97": {
+      "deposit": 10000000000000,
+      "paid": 2132478600000
+    },
+    "0x6c4f92AbAf28E4ea952851918012F4f8FFb4867D": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xdcB23298B128286B9d6bD2Fe5D7eD8F0d32E40e7": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x4707E1d658D2C1941650CCF446E3F7270A52b817": {
+      "deposit": 10000000000000,
+      "paid": 2146057200000
+    },
+    "0x3E9527a70385356DdE4730A6fFcB9DCE8B0800C4": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x16e8eA21F91339a091651a31Af2E2dF045F0fA49": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x6A43461679a0F0D4787b1B70EcE28b1bAdE6b04D": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x78818c59FA7e7B1B2E71991b24DD10A9C94F24B6": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x462A2cbe7F59688B699F3D63E1548aBB3c816e3A": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x561490839933ACF3BC34BDFC831C1FAc3D79b8C8": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x91DBE9d59Feb0291Beb2C88B5c6Fb4b7eaFA1E91": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x54bAA4D5b3d58F48beA17397D109C25c896e3e2d": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x431C99840D60b6FfA9dc42Bee858A71Cc8716b7F": {
+      "deposit": 10000000000000,
+      "paid": 2139165000000
+    },
+    "0x84f0745B7fEc2f8E0D22dCd28260B0C5f3aEFaa6": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x0D73288b7C2B0c83b73EbC95Bc4DC766227819E1": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x69af732caC97151F7bE06C2DeF0E84F222D420D2": {
+      "deposit": 2000000000000,
+      "paid": 756233800000
+    },
+    "0x109b5181DcA3A7D45A0D86B881401EC24db99507": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x176D829E65b6473546784F63127b2fBBA0745Ef1": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x16D2Ef83494e965Bcd654EbAf098854445fbea10": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x518A1e3b9BcE00776e1F768Fd73F65499bA21f0D": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xF32Bfc5C8B00ca2d70e4f39EA54Ce3A95e67A845": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x5cf9Ee018A0F14b81700800b255E8404FFE2719C": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xd7bb3fb0FC1CD35C31C9Ff45D0bFB34dF5ab8120": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x9381D8a1742d9E99A45f0d4150f3B8FaaF322F4b": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x17a4F90A133B3Cf2ac1f5A6cdA15A0DC8B81b850": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xcE10C3Cc12a71092BB7c62C605700064bc962542": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x558b0170d2863992227726ec25082D5419F3D6d5": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x4e4dD95301fCdFF8fecfa385e6d9Bb7EEC58625a": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xC6B01EefF42122e5Fe2a371010BFE0360360abCF": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x06DB20aD7EeA2C2EDdE10feF7C301E34469B8129": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x98bA04161c55e3Aa6c71F16442dab34d1856ea4a": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xDF76B6BC7242102A914ACaF0bd09f0a4092EDBeB": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x027F19D44f152409aC7A3242FDF8F1Baa9819b35": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xE7E2A272375002f7E064D9c7EcaEb8E08A9AEC32": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xaf9A023BFcc5f768ea6eE146BDa42921695a57dA": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xFfFca1e93c255Dfd2Bb5dCdF32374264F7329068": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x7e128D299Be4ac4a9316C28681cC9C22Bd305DD2": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x5530CDAA15b1a9ED0b82F683E3b06C15C95E00e4": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x6F751ce5e2a79cE74942Bd317e81e8e015d00074": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0xb2aB8c928b573622CCc59614998202888DdCB8cC": {
+      "deposit": 300000000000,
+      "paid": 0
+    },
+    "0x6067d39EcA1ADF376f6c2c03792fD4ee6daA2B45": {
+      "deposit": 300000000000,
+      "paid": 0
+    }
+  },
+  "not_applicable": [
+    "e2_controlled_*",
+    "e2_default_*",
+    "e2_truedefault_*",
+    "e2_controlled_V3cc_*",
+    "e1_*",
+    "v3_smoke/*: settle path, no held vouchers"
+  ]
+}

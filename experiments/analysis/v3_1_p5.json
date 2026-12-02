@@ -1,0 +1,19 @@
+{
+  "started_utc": "2026-12-02T00:27:44Z",
+  "finished_utc": "2026-12-02T00:28:47Z",
+  "n": 1000,
+  "commit": "987086e-dirty",
+  "machine": "gateway laptop (Windows 10, AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD), one core, perf_counter_ns, pure-Python ECDSA (no coincurve)",
+  "ms_per_voucher": {
+    "single_sig_path": 6.546150600000001,
+    "v2_3of3_path": 17.5456166,
+    "v3_base_path": 17.6656633,
+    "v3_gateway_path": 22.6333594
+  },
+  "vouchers_per_s": {
+    "single_sig_path": 152.7615328617707,
+    "v2_3of3_path": 56.994292238210654,
+    "v3_base_path": 56.6069885414379,
+    "v3_gateway_path": 44.18257061742235
+  }
+}

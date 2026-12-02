@@ -38,7 +38,7 @@ from hexbytes import HexBytes
 from pydantic import BaseModel, ConfigDict, Field
 
 from merchant.meter import MerchantMeter
-from merchant.sensor import OfferRequest, SellerRefused
+from merchant.sensor import FaultIn, OfferRequest, SellerRefused
 from shared.profiles import ServiceProfile, get_profile
 from shared.voucher import Voucher, sign_open_terms
 
@@ -65,6 +65,7 @@ class MerchantConfig:
     clock_skew_s: float = 2.0
     consent_ttl_s: int = 3600
     gain_seed: int | None = None
+    sensor_fault: bool = False  # v3.1 D2: MERCHANT_SENSOR_FAULT=1, the sensorfault instance only
 
     @classmethod
     def from_env(cls, env: dict[str, str]) -> "MerchantConfig":
@@ -101,6 +102,7 @@ class MerchantConfig:
             clock_skew_s=float(env.get("MERCHANT_CLOCK_SKEW_S", "2.0")),
             consent_ttl_s=int(env.get("MERCHANT_CONSENT_TTL_S", "3600")),
             gain_seed=int(env["MERCHANT_GAIN_SEED"]) if env.get("MERCHANT_GAIN_SEED") else None,
+            sensor_fault=(env.get("MERCHANT_SENSOR_FAULT") or "").strip() == "1",
         )
 
 
@@ -164,7 +166,9 @@ class Merchant:
         if self.profile.first_signer == "seller":
             from merchant.sensor import SensorSeller
 
-            self.seller = SensorSeller(self, clock=clock)
+            self.seller = SensorSeller(self, clock=clock, fault_enabled=config.sensor_fault)
+        elif config.sensor_fault:
+            raise SystemExit("MERCHANT_SENSOR_FAULT=1 is only for a seller-first (sensor) instance")
         self._chans: dict[str, _Chan] = {}
         self._lock = threading.Lock()
 
@@ -334,12 +338,24 @@ def create_app(merchant: Merchant) -> FastAPI:
             raise MerchantRefused("not_seller_first", f"{merchant.profile.id} is buyer-first; use /countersign")
         return merchant.seller.offer(req)
 
+    if merchant.seller is not None and merchant.seller.fault_enabled:
+
+        @app.post("/fault")
+        def fault(req: FaultIn) -> dict[str, Any]:
+            """v3.1 D2: the dishonest sensor's per-channel fault switch. Exists ONLY on an instance
+            started with MERCHANT_SENSOR_FAULT=1 (magis-merchant@sensorfault)."""
+            log.warning("sensor fault set: %s", req.model_dump())
+            return merchant.seller.set_fault(req)
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         c = merchant.config
-        return {"status": "ok", "merchant": merchant.address, "payout": c.payout, "location": c.location,
-                "profile": merchant.profile.id, "chainId": c.chain_id, "verifyingContract": c.verifying_contract,
-                "time": time.time()}
+        out = {"status": "ok", "merchant": merchant.address, "payout": c.payout, "location": c.location,
+               "profile": merchant.profile.id, "chainId": c.chain_id, "verifyingContract": c.verifying_contract,
+               "time": time.time()}
+        if c.sensor_fault:
+            out["sensorFault"] = True
+        return out
 
     return app
 

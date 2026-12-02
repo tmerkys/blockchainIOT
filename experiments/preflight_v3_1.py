@@ -43,7 +43,7 @@ CALLDATA = {"open": 4 + 32 * 9 + 96, "settle": 644, "close": 644}  # bytes (sett
 
 # Planned transactions per block (docs/experiment-day-v3_1.md). Deposits in wei per channel.
 P1_RUNS, P2_TICKS, P6_RUNS = 30, 50, 30
-PROFILES_P1 = ["ev_charging_scaled", "toll_scaled", "sensor_data", "agent_compute"]
+PROFILES_P1 = ["ev_charging_scaled", "toll_scaled", "sensor_data_scaled", "agent_compute_scaled"]  # D1: scaled ids
 
 
 def per_run_units(pid: str, gap_max: float = 4.0, settle_s: float = 1.5) -> float:
@@ -54,7 +54,7 @@ def per_run_units(pid: str, gap_max: float = 4.0, settle_s: float = 1.5) -> floa
     return p.max_units_per_second * (gap_max + settle_s)
 
 
-P3_TRIAL_UNITS = 80  # most units one P3 trial bills (toll 160 km/h full-bucket: ~67 segments in ~150 s)
+P3_TRIAL_UNITS = 200  # P3 deposit per trial in units (experiments/p3_violations.py DEPOSIT_UNITS): far above any claim
 PRICE_DIVISOR = 1  # --price-divisor: what-if for sensor_data / agent_compute at a scaled price
 
 
@@ -72,9 +72,10 @@ def plan() -> dict[str, dict[str, Any]]:
     b["P2"] = {"opens": 4, "settles": 0, "closes": 4,
                "deposits": {pid: deposit(pid, P2_TICKS) for pid in PROFILES_P1}}
     # P3: fresh channel per trial, hold path only (no settle, no close); tiny deposits.
-    p3_trials = {"toll_scaled": 4 * 3, "sensor_data": 4 * 3, "agent_compute": 4 * 3}
+    p3_trials = {"toll_scaled": 4 * 3, "sensor_data_scaled": 4 * 3, "agent_compute_scaled": 4 * 3}
     b["P3"] = {"opens": sum(p3_trials.values()), "settles": 0, "closes": 0,
-               "deposits": {f"{pid} x{n}": n * deposit(pid, 1, P3_TRIAL_UNITS) for pid, n in p3_trials.items()},
+               "deposits": {f"{pid} x{n}": n * (P3_TRIAL_UNITS * get_profile(pid).price_wei
+                                                  // get_profile(pid).price_per_units) for pid, n in p3_trials.items()},
                "note": "deposits stay locked (no close); hold path only"}
     b["P4"] = {"opens": 0, "settles": 0, "closes": 0, "deposits": {}, "note": "read-only mainnet simulation"}
     b["P5"] = {"opens": 0, "settles": 0, "closes": 0, "deposits": {}, "note": "local, no chain"}
@@ -154,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
           f"(upper bound {fees['settle']['getL1FeeUpperBound']}) wei")
     path = a.json_out or REPO / "experiments" / "results" / f"preflight_v3_1_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     path.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    print(f"written {path.relative_to(REPO)}")
+    print(f"written {path.resolve().relative_to(REPO)}")
     return 0 if ok else 2
 
 
