@@ -78,6 +78,7 @@ class Rig:
     meter: Any
     g: TestClient  # the gateway app
     profile: Any
+    relayer: Any = None
     buyer: Any = None  # seller-first profiles (sensor_data): device/buyer.SensorBuyer
     transport: Any = None  # HttpTransport over the in-process gateway
 
@@ -150,7 +151,7 @@ def anvil_rig(profile_id: str, *, merchant_seed: int = 7, device_seed: int = 3, 
             buyer = SensorBuyer(account=device, config=config, sensor_address=merchant.address)
         yield Rig(w3=w3, contract=contract, channel=channel, payout=payout, funder=funder, device=device,
                   gateway=gateway, merchant=merchant, agent=agent, meter=meter, g=g, profile=profile,
-                  buyer=buyer, transport=HttpTransport("http://testserver", session=g))
+                  relayer=relayer, buyer=buyer, transport=HttpTransport("http://testserver", session=g))
     finally:
         proc.terminate()
         proc.wait(timeout=10)

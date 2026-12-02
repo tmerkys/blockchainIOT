@@ -216,3 +216,13 @@ def test_an_ev_voucher_is_refused_by_a_toll_gateway():
     with pytest.raises(PolicyRejected) as exc:
         pol.admit(v, f, "ev_charging", G0)
     assert exc.value.code == "profile_mismatch"
+
+
+def test_toll_scaled_differs_from_toll_only_in_price_and_says_scaled():
+    """toll_scaled (G4 testnet runs): 'scaled' in the id, which every runner CSV row records
+    in its `profile` column; price toll / 100; every limit and the simulator identical."""
+    import dataclasses
+    scaled = get_profile("toll_scaled")
+    assert "scaled" in scaled.id and scaled.price_wei * 100 == TOLL.price_wei
+    a, b = dataclasses.asdict(TOLL), dataclasses.asdict(scaled)
+    assert {k for k in a if a[k] != b[k]} == {"id", "price_wei"}

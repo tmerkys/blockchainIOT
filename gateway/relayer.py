@@ -503,6 +503,10 @@ class Relayer:
         except MerchantUnavailable as exc:
             raise RelayerNotReady(str(exc)) from exc
         v = payload["voucher"]
+        deposit = self.policy.deposit(channel) if self.policy is not None else None
+        if deposit is not None and int(v["cumulativeAmount"]) > deposit:
+            # Not relayed: the buyer must not get a reading the channel can never pay for.
+            raise PolicyRejected("exceeds_deposit", f"offer {v['cumulativeAmount']} exceeds the deposit {deposit}")
         with self._offers_lock:
             rec = self._offers.setdefault(channel, {"accepted": None})
             rec["offered"] = (int(v["nonce"]), int(v["cumulativeAmount"]), bytes(HexBytes(v["serviceRef"])),
@@ -1179,6 +1183,8 @@ class Relayer:
         if self.policy is not None and device != ZERO_ADDRESS:
             # v3 F3 smoke finding: let the policy reuse this read, so the channel's
             # first voucher does not wait on its own RPC before the merchant is asked.
+            # v3.1: the deposit too (immutable), for the exceeds_deposit check.
+            self.policy.note_deposit(address, int(deposit))
             self.policy.prime(address, int(paid))
 
         return {

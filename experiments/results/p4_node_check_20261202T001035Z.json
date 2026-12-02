@@ -1,0 +1,70 @@
+{
+  "utc": "2026-12-02T00:10:35+00:00",
+  "reference": {
+    "eth_block": 26192178,
+    "base_block": 52604441,
+    "prices_taken_utc": "2026-10-14T17:16:40+00:00"
+  },
+  "endpoints": [
+    {
+      "chain": "eth",
+      "host": "ethereum-rpc.publicnode.com",
+      "ref_block": 26192178,
+      "ref_block_utc": "2026-10-14T17:16:35+00:00",
+      "state_at_ref": "refused: Archive requests require a personal token. Get one at: https://www.allnodes.com/publicnode",
+      "simulateV1_at_ref": "refused: historical state 1e49ecc1bc8182b780f59081a3c684d73f79c8793789a398b0b6932eb8b7ee8d is not available"
+    },
+    {
+      "chain": "eth",
+      "host": "eth.drpc.org",
+      "ref_block": 26192178,
+      "ref_block_utc": "2026-10-14T17:16:35+00:00",
+      "probe": {
+        "what": "WETH contract ETH balance (wei)",
+        "at_ref": 2208988294203612526750037,
+        "latest": 2342445936444244445761266
+      },
+      "state_at_ref": "ok",
+      "simulateV1_at_ref": "ok (simulated block 26192179)"
+    },
+    {
+      "chain": "base",
+      "host": "mainnet.base.org",
+      "ref_block": 52604441,
+      "ref_block_utc": "2026-10-14T17:17:09+00:00",
+      "probe": {
+        "what": "GasPriceOracle.l1BaseFee (wei)",
+        "at_ref": 235034758,
+        "latest": 61158515
+      },
+      "state_at_ref": "ok",
+      "simulateV1_at_ref": "ok (simulated block 52604442)"
+    },
+    {
+      "chain": "base",
+      "host": "base-rpc.publicnode.com",
+      "ref_block": 52604441,
+      "ref_block_utc": "2026-10-14T17:17:09+00:00",
+      "probe": {
+        "what": "GasPriceOracle.l1BaseFee (wei)",
+        "at_ref": 235034758,
+        "latest": 61158515
+      },
+      "state_at_ref": "ok",
+      "simulateV1_at_ref": "ok (simulated block 52604442)"
+    },
+    {
+      "chain": "base",
+      "host": "base.drpc.org",
+      "ref_block": 52604441,
+      "ref_block_utc": "2026-10-14T17:17:09+00:00",
+      "probe": {
+        "what": "GasPriceOracle.l1BaseFee (wei)",
+        "at_ref": 235034758,
+        "latest": 61158515
+      },
+      "state_at_ref": "ok",
+      "simulateV1_at_ref": "ok (simulated block 52604442)"
+    }
+  ]
+}

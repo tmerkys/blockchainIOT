@@ -49,19 +49,40 @@ def test_agent_requests_settle_and_close_on_the_unchanged_contract(rig: Rig):
     assert rig.w3.eth.get_balance(rig.payout) == 3 * PRICE
 
 
-def test_deposit_is_the_absolute_cap_enforced_by_the_contract(small_rig: Rig):
-    """Deposit = 3 requests. Requests 1-3 settle; the 4th is within the gateway's budget and
-    rate and the edge server countersigns it, but the contract's `cumulativeAmount <= deposit`
-    check would revert, so the gateway refuses it (its gas estimate fails) and sends nothing.
-    `paid` stops at the deposit."""
+def test_deposit_is_the_absolute_cap_gateway_and_contract(small_rig: Rig):
+    """Deposit = 3 requests. Requests 1-3 settle. The 4th is refused by the GATEWAY
+    (`exceeds_deposit`, v3.1 fix) on both the settle and the hold path, before the edge server
+    is asked, and nothing is sent. Independently, the CONTRACT's existing check
+    `cumulativeAmount <= deposit` reverts the same voucher fully signed by all three parties.
+    `paid` stays at the deposit."""
+    from web3.exceptions import ContractLogicError
+
     rig = small_rig
     _start(rig, "job-cap")
-    for k in range(1, 4):
+    for _ in range(3):
         r = rig.g.post("/voucher", json=rig.body())
         assert r.status_code == 200 and r.json()["submitted"], r.text
     assert rig.paid() == 3 * PRICE
+
+    calls = []
+    real = rig.relayer.merchant.countersign
+    rig.relayer.merchant.countersign = lambda *a, **k: (calls.append(a), real(*a, **k))[1]
     before = rig.w3.eth.block_number
-    r = rig.g.post("/voucher", json=rig.body())
-    assert r.status_code == 422 and "exceeds deposit" in r.json()["reason"], r.text
-    assert rig.w3.eth.block_number == before and rig.paid() == 3 * PRICE
-    assert rig.w3.eth.get_balance(rig.payout) == 3 * PRICE
+    body = rig.body()
+    for hold in (False, True):
+        r = rig.g.post("/voucher", json={**body, "hold": hold})
+        assert (r.status_code, r.json()["code"]) == (422, "exceeds_deposit"), r.text
+    assert calls == [] and rig.w3.eth.block_number == before and rig.paid() == 3 * PRICE
+
+    # the contract check, without the gateway's: all three signatures, still reverts
+    import shared.voucher as sv
+    v = sv.Voucher(channel=body["voucher"]["channel"], nonce=body["voucher"]["nonce"],
+                   cumulativeAmount=int(body["voucher"]["cumulativeAmount"]), serviceRef=body["voucher"]["serviceRef"],
+                   deadline=body["voucher"]["deadline"])
+    sig_m = bytes.fromhex(rig.merchant._sign(v).removeprefix("0x"))
+    sig_g = bytes(rig.relayer.sign(v))
+    sig_d = bytes.fromhex(body["sigDevice"].removeprefix("0x"))
+    call = rig.contract.functions.settle((v.channel, v.nonce, v.cumulativeAmount, v.serviceRef, v.deadline),
+                                         sig_d, sig_g, sig_m)
+    with pytest.raises(ContractLogicError, match="exceeds deposit"):
+        call.call({"from": rig.gateway.address})

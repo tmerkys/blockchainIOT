@@ -64,6 +64,22 @@
     "max_amount_per_window": null,
     "first_signer": "buyer"
   },
+  "toll_scaled": {
+    "description": "toll at a SCALED price for testnet runs (4e10 wei per segment = toll / 100, the same ratio as ev_charging_scaled to ev_charging), so deposits stay small. Everything else identical to toll. Never report its wei amounts as toll prices.",
+    "unit": "segment",
+    "display_unit": "km",
+    "units_per_display_unit": 10,
+    "price": {"wei": 40000000000, "per_units": 1},
+    "service_ref": "session_segment_timestamp_v1",
+    "simulator": {"kind": "segment_counter", "speed_kmh": 90.0, "segment_m": 100.0, "jitter": 0.05,
+                  "charger_seed": "magis-road-v3.1", "bucket_s": 0.1, "meter_noise": 0.02},
+    "max_units_per_second": 0.3611111111111111,
+    "timing_slack_s": 1.0,
+    "burst_capacity_s": 30.0,
+    "merchant_allowance_units": 1,
+    "max_amount_per_window": null,
+    "first_signer": "buyer"
+  },
   "sensor_data": {
     "description": "A sensor sells readings (v3.1 G2, seller-first): the sensor (merchant role) signs each reading and builds and signs the voucher; the buyer (device role) checks the reading and countersigns. One reading per 2 s.",
     "unit": "reading",

@@ -1,0 +1,68 @@
+#!/bin/sh
+# v3.1 G4 prep, ON THE PI, run once:   cd ~/magis && sudo sh deploy/setup_v3_1_merchants.sh
+#
+# Adds three merchant-role services next to the v3 one (magis-merchant, ev_charging_scaled, :8100):
+#   magis-merchant@toll    toll_scaled     :8110   toll operator
+#   magis-merchant@sensor  sensor_data     :8120   the sensor (seller-first)
+#   magis-merchant@agent   agent_compute   :8130   edge server
+# Each has its OWN key, generated here as the `merchant` user straight into its env file
+# (merchant/keygen.py; only the address is printed), and the v3 settings: same contract,
+# chain, payout, allowlist and TLS material (/etc/magis-merchant/tls; the certificate names the
+# Pi's IP, not a port). Existing env files and keys are never overwritten.
+# Also updates the merchant code in /opt/magis-merchant/app and restarts the v3 service
+# (its in-memory channel state is reset: docs/decisions.md).
+set -eu
+
+REPO=$(pwd)
+APP=/opt/magis-merchant/app
+VENV=/opt/magis-merchant/venv
+ETC=/etc/magis-merchant
+BASE=$ETC/merchant.env
+
+[ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
+[ -f "$REPO/merchant/keygen.py" ] || { echo "run from the repo root (~/magis)"; exit 1; }
+[ -f "$BASE" ] || { echo "no $BASE: deploy the v3 merchant first (docs/merchant-deploy.md)"; exit 1; }
+
+echo "== 1. merchant code -> $APP"
+rm -rf "$APP/merchant" "$APP/shared" "$APP/config"
+cp -r "$REPO/merchant" "$REPO/shared" "$REPO/config" "$APP/"
+chown -R root:merchant "$APP"
+chmod -R u=rwX,g=rX,o= "$APP"
+
+echo "== 2. env files and keys"
+for spec in toll:toll_scaled:8110 sensor:sensor_data:8120 agent:agent_compute:8130; do
+  name=${spec%%:*}; rest=${spec#*:}; profile=${rest%%:*}; port=${rest#*:}
+  env=$ETC/$name.env
+  if [ -e "$env" ]; then
+    echo "  $name: $env exists, kept as it is"
+  else
+    install -o merchant -g merchant -m 600 /dev/null "$env"
+    # the v3 settings WITHOUT its key and without the v3-only lines (redirect keeps owner and mode)
+    grep -vE '^(MERCHANT_PRIVATE_KEY|MERCHANT_SERVICE_PROFILE|MERCHANT_PORT|MERCHANT_PLAIN_PORT|MERCHANT_GAIN_SEED)=' \
+      "$BASE" > "$env"
+    printf 'MERCHANT_SERVICE_PROFILE=%s\nMERCHANT_PORT=%s\n' "$profile" "$port" >> "$env"
+    addr=$(cd "$APP" && sudo -u merchant "$VENV/bin/python" -m merchant.keygen "$env")
+    echo "  $name: profile $profile, port $port, merchant address $addr"
+  fi
+  # checks without printing anything secret: one key line, mode 600, owner merchant
+  [ "$(grep -cE '^MERCHANT_PRIVATE_KEY=0x[0-9a-fA-F]{64}$' "$env")" = 1 ] || { echo "  $name: key line check FAILED"; exit 1; }
+  [ "$(stat -c '%a %U' "$env")" = "600 merchant" ] || { echo "  $name: mode/owner check FAILED"; exit 1; }
+done
+
+echo "== 3. systemd"
+cp "$REPO/deploy/merchant@.service" /etc/systemd/system/magis-merchant@.service
+systemctl daemon-reload
+systemctl restart magis-merchant
+for name in toll sensor agent; do
+  systemctl enable --now "magis-merchant@$name"
+done
+sleep 4
+for unit in magis-merchant magis-merchant@toll magis-merchant@sensor magis-merchant@agent; do
+  echo "  $unit: $(systemctl is-active "$unit")"
+done
+echo "== 4. listening ports (expect 8100 8110 8120 8130)"
+ss -ltn | grep -E ':81(0|1|2|3)0 ' || true
+echo "== done. Addresses again (no keys):"
+for name in toll sensor agent; do
+  echo "  $name: $(cd "$APP" && sudo -u merchant "$VENV/bin/python" -m merchant.keygen --address "$ETC/$name.env")"
+done

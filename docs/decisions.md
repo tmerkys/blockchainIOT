@@ -656,11 +656,32 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   deposit = 3 requests; requests 1–3 settle; the 4th passes budget, rate and the edge server, but the
   gateway's gas estimate reverts (`exceeds deposit`), so it answers 422 and sends nothing; `paid` stays at
   the deposit. No contract change.
-  - **Limitation found:** the gateway does not read the deposit, so on the HOLD path it accepts held vouchers
-    above the deposit; only the final `close()` reverts. That cannot overpay (the contract caps it), but the
-    edge server would have served requests it cannot be paid for. A gateway check against the on-chain
-    deposit (read once per channel, like `paid`) would close this; not implemented (no G3 requirement).
-- **Pre-existing behaviour noted:** the F2 policy commits a voucher after the merchant countersigns and before
-  the transaction is submitted, so a settle that the gas estimate rejects (e.g. `exceeds deposit`) is still the
-  policy's latest voucher. Harmless for the funder (nothing was paid), but a later voucher must have a higher
-  nonce. Not changed in G3.
+  - **Gap found and fixed (author, after G3; `docs/ai_errors.md` #40):** the gateway did not read the deposit,
+    so on the HOLD path it accepted (and had the merchant countersign) vouchers above it; only the final
+    `close()` reverted. Present since v3 for ev_charging. See "Deposit check in the gateway" below.
+- **Known pre-existing behaviour (author: leave it): nonce after a failed gas estimation.** The F2 policy
+  commits a voucher after the merchant countersigns and before the transaction is submitted, so a settle that
+  the gateway's gas estimate rejects (any revert reason) is still the policy's latest voucher and the next voucher
+  must carry a higher nonce. No effect on funds: nothing is sent or paid, and the contract enforces nonce and
+  monotonicity on its own. Present since v3 F2/F3; unchanged.
+
+## Deposit check in the gateway (v3.1, all profiles; author's request after G3)
+
+- **Rule:** the F2 policy refuses a voucher whose `cumulativeAmount` exceeds the channel's deposit with
+  **`exceeds_deposit`** (HTTP 422, nothing sent), on the settle AND the hold path, before the merchant / edge
+  server is asked (`gateway/policy.py`, step 0 of `admit`). The contract's own check
+  (`cumulativeAmount <= deposit`, "exceeds deposit") is unchanged and still independent.
+- **Where the deposit comes from:** it is immutable after `open()`, so it is read once per channel, by the
+  same `channel_state` read that already gives `paid` (GET /channel, which every device calls first, or the
+  policy's first-sight `paid` RPC) and kept for the process lifetime (`ServicePolicy.note_deposit`). No
+  voucher waits on an RPC of its own for it (the first-request delay lesson, #16). It is unknown only when a
+  test replaces the policy's `paid` source (unit tests without a chain), in which case the check does not run;
+  in the gateway every first-sight path goes through `channel_state`.
+- **Seller-first:** `/offer` checks the sensor's offer against the deposit before relaying it; an offer above
+  it is refused (`exceeds_deposit`) and the buyer never receives the reading (the sensor's offer stays pending;
+  the channel is exhausted anyway).
+- **Honest behaviour unchanged:** all pre-existing tests pass untouched. Tests: `gateway/test_deposit_cap.py`
+  (ev_charging and agent_compute held vouchers above the deposit refused with the merchant / edge server never
+  called; an honest ev session within the deposit unaffected; a sensor offer above the deposit not relayed) and
+  `e2e/test_agent_anvil.py::test_deposit_is_the_absolute_cap_gateway_and_contract` (on anvil: the gateway
+  refuses on both paths, and the same voucher signed by all three still reverts at the contract).
