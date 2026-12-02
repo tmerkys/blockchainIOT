@@ -1,0 +1,11 @@
+chain,variant,mean,min,max,count
+base-mainnet,v2_1of1_SingleSigChannel,62922.6,62905,62929,15
+base-mainnet,v2_1of1_like_for_like,62982.0,62962,62986,15
+base-mainnet,v2_3of3,77229.8,77205,77241,15
+base-mainnet,v3_1of1_SingleSigPayoutChannel,61648.4,61618,61654,15
+base-mainnet,v3_3of3,77892.2,77873,77909,15
+eth-mainnet,v2_1of1_SingleSigChannel,62929.0,62929,62929,15
+eth-mainnet,v2_1of1_like_for_like,62984.4,62974,62986,15
+eth-mainnet,v2_3of3,77229.8,77217,77241,15
+eth-mainnet,v3_1of1_SingleSigPayoutChannel,61649.2,61630,61654,15
+eth-mainnet,v3_3of3,77896.2,77873,77909,15

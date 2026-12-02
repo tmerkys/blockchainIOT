@@ -1,0 +1,179 @@
+{
+  "block": {
+    "eth-mainnet": 26192178,
+    "base-mainnet": 52604441
+  },
+  "nodes": {
+    "eth-mainnet": "https://eth.drpc.org",
+    "base-mainnet": "https://mainnet.base.org"
+  },
+  "compiler": "solc 0.8.36, optimizer off (repo foundry.toml default)",
+  "build_checks": {
+    "v2_3of3 == repo build": true,
+    "v2_1of1_SingleSigChannel == repo build": true,
+    "v3_3of3 == repo build": true,
+    "v3_1of1_SingleSigPayoutChannel == repo build": true,
+    "v3 PaymentChannel minus two signatures == SingleSigPayoutChannel": true
+  },
+  "channel_storage_layout": {
+    "v2_3of3": [
+      {
+        "field": "device",
+        "slot": 0,
+        "offset": 0
+      },
+      {
+        "field": "gateway",
+        "slot": 1,
+        "offset": 0
+      },
+      {
+        "field": "merchant",
+        "slot": 2,
+        "offset": 0
+      },
+      {
+        "field": "funder",
+        "slot": 3,
+        "offset": 0
+      },
+      {
+        "field": "deposit",
+        "slot": 4,
+        "offset": 0
+      },
+      {
+        "field": "paid",
+        "slot": 5,
+        "offset": 0
+      },
+      {
+        "field": "nonce",
+        "slot": 6,
+        "offset": 0
+      },
+      {
+        "field": "closed",
+        "slot": 7,
+        "offset": 0
+      }
+    ],
+    "v3_3of3": [
+      {
+        "field": "device",
+        "slot": 0,
+        "offset": 0
+      },
+      {
+        "field": "gateway",
+        "slot": 1,
+        "offset": 0
+      },
+      {
+        "field": "merchant",
+        "slot": 2,
+        "offset": 0
+      },
+      {
+        "field": "funder",
+        "slot": 3,
+        "offset": 0
+      },
+      {
+        "field": "deposit",
+        "slot": 4,
+        "offset": 0
+      },
+      {
+        "field": "paid",
+        "slot": 5,
+        "offset": 0
+      },
+      {
+        "field": "nonce",
+        "slot": 6,
+        "offset": 0
+      },
+      {
+        "field": "closed",
+        "slot": 7,
+        "offset": 0
+      },
+      {
+        "field": "payout",
+        "slot": 7,
+        "offset": 1
+      }
+    ]
+  },
+  "later_settle_gas": {
+    "eth-mainnet: v2, as in throughput_onchain.csv (baseline without close/_applyVoucher)": {
+      "three_of_three": 77229.8,
+      "single_sig": 62929.0,
+      "diff_gas": 14300.800000000003,
+      "diff_pct": 22.725293584833704
+    },
+    "eth-mainnet: v2, like for like (baseline = v2 PaymentChannel minus two signatures)": {
+      "three_of_three": 77229.8,
+      "single_sig": 62984.4,
+      "diff_gas": 14245.400000000001,
+      "diff_pct": 22.61734651755038
+    },
+    "eth-mainnet: v3, like for like (P4)": {
+      "three_of_three": 77896.2,
+      "single_sig": 61649.2,
+      "diff_gas": 16247.0,
+      "diff_pct": 26.35395106505843
+    },
+    "base-mainnet: v2, as in throughput_onchain.csv (baseline without close/_applyVoucher)": {
+      "three_of_three": 77229.8,
+      "single_sig": 62922.6,
+      "diff_gas": 14307.200000000004,
+      "diff_pct": 22.737776252093852
+    },
+    "base-mainnet: v2, like for like (baseline = v2 PaymentChannel minus two signatures)": {
+      "three_of_three": 77229.8,
+      "single_sig": 62982.0,
+      "diff_gas": 14247.800000000003,
+      "diff_pct": 22.622018989552576
+    },
+    "base-mainnet: v3, like for like (P4)": {
+      "three_of_three": 77892.2,
+      "single_sig": 61648.4,
+      "diff_gas": 16243.799999999996,
+      "diff_pct": 26.34910232868979
+    }
+  },
+  "local_trace_later_settle": {
+    "v2_3of3": {
+      "gasUsed_local": 77241,
+      "sload_cold": 7,
+      "sload_warm": 3,
+      "log_gas": 2268
+    },
+    "v2_1of1_SingleSigChannel": {
+      "gasUsed_local": 62929,
+      "sload_cold": 6,
+      "sload_warm": 2,
+      "log_gas": 2268
+    },
+    "v2_1of1_like_for_like": {
+      "gasUsed_local": 62962,
+      "sload_cold": 6,
+      "sload_warm": 2,
+      "log_gas": 2268
+    },
+    "v3_3of3": {
+      "gasUsed_local": 77909,
+      "sload_cold": 7,
+      "sload_warm": 4,
+      "log_gas": 2524
+    },
+    "v3_1of1_SingleSigPayoutChannel": {
+      "gasUsed_local": 61642,
+      "sload_cold": 5,
+      "sload_warm": 4,
+      "log_gas": 2524
+    }
+  }
+}

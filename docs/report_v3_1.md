@@ -348,7 +348,69 @@ bazė yra testinė sutartis `contracts/test/baseline/SingleSigPayoutChannel.sol`
 kaip v3.
 
 **Pataisymas.** `docs/report_v3.md` (8.4 sk.) 3-iš-3 kainos priedą įvertino kaip ≈ +14 255 dujų
-(≈ +22,4 %). Išmatuota **+16 239 (+26,3 %)**, todėl vietoj įverčio reikia naudoti P4-2 lentelę.
+(≈ +22,4 %). Išmatuota **+16 239 (+26,3 %)**, todėl vietoj įverčio reikia naudoti P4-2 lentelę (#49).
+
+**Kodėl su `payout` priedas didesnis (+26,3 %) nei be jo (v2: +22,7 %)?**
+
+Autorius pastebėjo prieštaravimą. Jei abiem sutartims pridedama ta pati `payout` kaina, santykis turėtų
+mažėti, o ne didėti. Tikrinta trimis būdais `experiments/p4_baseline_compare.py` skriptu:
+- abi sutarčių poros palygintos eilutė po eilutės;
+- visos penkios sutartys sukompiliuotos laikiname Foundry projekte;
+- tame pačiame P4 bloke paleista ta pati simuliacija, o vietiniame anvil pažingsniui atsektas vienas
+  vėlesnis `settle`.
+
+Visi tikrinti baitkodai sutampa su repozitorijos ir `results-v2` kompiliacijomis. Kompiliatorius visur tas
+pats: solc 0.8.36, **optimizatorius išjungtas**.
+
+**Sutarčių palyginimas eilutė po eilutės.**
+- **v3 pora palyginama tiesiogiai.** `SingleSigPayoutChannel` yra tiksliai v3 `PaymentChannel` be dviejų
+  parašų. Iš v3 kodo pašalinus tik `sigGateway`/`sigMerchant` parametrus ir dvi `recoverCalldata`
+  eilutes, gaunamas baitas į baitą tas pats kodas. Saugojimo išdėstymas, įvykiai, `close()`, bendra
+  `_applyVoucher` funkcija ir tikrinimai sutampa.
+- **v2 pora nebuvo visiškai lygiavertė.** `SingleSigChannel` neturi `close()` ir `ChannelClosed`, o
+  `settle` patikrinimai jame įrašyti tiesiogiai, be `_applyVoucher`. Lygiavertė v2 bazė (v2
+  `PaymentChannel` be dviejų parašų) brangesnė tik 55 dujomis, todėl v2 skaičius mažai pasikeičia.
+
+**Lentelė P4-3. Vėlesnio `settle` dujos, ta pati simuliacija (Ethereum blokas 26 192 178; Base duoda tą
+patį vaizdą)**
+
+| Pora | 3-iš-3 | Vienas parašas | Priedas |
+|---|---|---|---|
+| v2, kaip `throughput_onchain.csv` (bazė be `close`/`_applyVoucher`) | 77 229,8 | 62 929,0 | +14 301 (+22,7 %) |
+| v2, lygiavertė bazė | 77 229,8 | 62 984,4 | **+14 245 (+22,6 %)** |
+| v3, lygiavertė bazė (P4) | 77 896,2 | 61 649,2 | **+16 247 (+26,4 %)** |
+
+Šaltiniai: `experiments/analysis/v3_1_p4_baseline_compare.json`, `v3_1_p4_baseline_compare_gas.csv`.
+
+**Tikroji priežastis – saugojimo skaitymas (SLOAD).**
+- **Kur gyvena gavėjas.** v3 `Channel` struktūroje `payout` laikomas 7-ame slote kartu su `closed`
+  (poslinkis 1). `closed` patikrinimai jau perskaitė, todėl `payout` gaunamas „šiltu“ skaitymu (100
+  dujų). v2 gavėjas buvo `merchant`, turintis atskirą 2-ąjį slotą.
+- **v2 bazė.** Vieno parašo bazė `merchant` slotą turėjo skaityti „šaltai“ (2 100 dujų) vien tam, kad
+  sumokėtų. 3-iš-3 sutartis tą slotą perskaito per pardavėjo parašo patikrą, o pervedimui jis jau šiltas.
+  Todėl 3-iš-3 prideda tik vieną papildomą šaltą skaitymą (`gateway`).
+- **v3 bazė.** Gavėjas bazei beveik nieko nekainuoja, o 3-iš-3 vis tiek turi šaltai perskaityti ir
+  `gateway`, ir `merchant`. Todėl priedas padidėja vienu šaltu skaitymu, ≈ 2 000 dujų.
+
+Pažingsnis atsekimas patvirtina, kad šaltų SLOAD skaičius sutampa su šiuo paaiškinimu:
+
+| Sutartis | Šalti SLOAD | Šilti SLOAD |
+|---|---|---|
+| v2 3-iš-3 | 7 | 3 |
+| v2 bazė (abi) | 6 | 2 |
+| v3 3-iš-3 | 7 | 4 |
+| v3 bazė su `payout` | **5** | 4 |
+
+v3 įvykis `Settled` turi vienu adresu daugiau: abiejose v3 sutartyse tai +256 LOG dujų. Taigi `payout`
+nėra ta pati kaina abiem sutartims: bazei jis pigesnis už v2 gavėją (−1 335 dujų), o 3-iš-3 sutarčiai
+brangesnis (+666).
+
+**Lygiaverčiai skaičiai:**
+- v2: **+22,6 %** (+14 245 dujų);
+- v3: **+26,4 % / +26,3 %** (Ethereum / Base, +16 247 / +16 244).
+
+Abu galioja tik šiai kompiliacijai, su išjungtu optimizatoriumi. Su optimizatoriumi absoliučios dujos
+būtų kitokios; tai nematuota.
 
 ### P5 – šliuzo darbas, vienas branduolys, N = 1000, ta pati paleistis
 
@@ -379,16 +441,70 @@ Profilis `ev_charging_scaled`, sekvencinis šliuzas, 30 mokėjimų be pauzių (s
 
 Šaltiniai: `experiments/analysis/v3_1_p6.csv`, `experiments/results/v31_P6_20261202T055711Z.csv`.
 
-**Hipotezė P6 („v2 riba galioja ir v3“): nepatvirtinta tokia forma, nes pasikeitė tinklas (#48).**
+**Hipotezė P6 („v2 riba galioja ir v3“): nepatvirtinta tokia forma, nes tarp v2 ir v3 pasikeitė
+tinklas (Denim, žr. toliau; #48).**
 - **Kas buvo v2.** Riba buvo vienas atsiskaitymas Base blokui: 0,50 mokėjimo/s, kai blokas buvo kas 2,0 s
   (`docs/measurements.md`, v2 „Live pipeline“; `cc_base-sepolia_k1_20261015T195753Z-6a2f7a.csv`).
-- **Kas pasikeitė.** Šiandien bloko periodas Base Sepolia yra **0,20 s**: atsiskaitymai pateko į blokus
-  66 345 858–66 346 019, t. y. 161 bloką per 32,2 s. Toks pats periodas jau buvo ir 2026-12-01 v3
-  duomenyse (`e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv`).
+- **Kas yra dabar.** Bloko periodas **0,20 s**: atsiskaitymai pateko į blokus 66 345 858–66 346 019,
+  t. y. 161 bloką per 32,2 s.
 - **Ką tai reiškia.** Taisyklė „vienas atsiskaitymas blokui“ sekvenciniam šliuzui tebegalioja (maks. 1
-  bloke), bet greitį dabar riboja vieno mokėjimo kelionė (≈ 1,07 s), o ne bloko periodas.
+  bloke), bet greitį dabar riboja vieno mokėjimo kelionė (≈ 1,07 s), o ne bloko periodas. v2 ir v3
+  pralaidumo skaičiai matuoti skirtingame tinkle, todėl jų santykis nėra v3 kodo poveikis.
 - **Pataisymas.** `docs/report_v3.md` prognozė („riba ta pati – vienas atsiskaitymas Base blokui“)
   rėmėsi pasenusiu 2 s periodu.
+
+### Base Sepolia „Denim“ atnaujinimas: kurie duomenys prieš, kurie po
+
+**Kas pasikeitė.** Base Sepolia **Denim** įjungtas **2026-10-21 18:00 UTC** (Base Mainnet –
+2026-11-05 18:00 UTC). Šaltinis: https://docs.base.org/upgrades/denim/200ms-blocks, perskaityta
+2026-12-02. Pagal šį šaltinį:
+- vietoj vieno kanoninio bloko kas 2 s gaminama penki kanoniniai blokai per sekundę (kas 200 ms);
+- kiekvienas blokas turi savo numerį, kvitus ir unsafe → safe → finalized ciklą;
+- Flashblocks nebegaminami;
+- bloko antraštės `timestamp` lieka sveikomis sekundėmis, todėl penki blokai turi tą pačią sekundę.
+
+Puslapis neaprašo, kaip po Denim interpretuojama žyma `pending`; šiai ataskaitai ji nereikalinga, nes `t4`
+ir `t5` jos nenaudoja (`gateway/relayer.py`).
+
+**Duomenų rinkiniai:**
+- **prieš Denim** – results-v1 ir results-v2 (2026-10-14…16): M5, RPC, baigtinumo ir lygiagretumo sesijos;
+- **po Denim** – visi results-v3 (2026-12-01) ir v3.1 (2026-12-02) gyvi matavimai.
+
+**Ką reiškia `t4` – patikrinta kode ir kvituose, ne prielaida.**
+- **Kaip žymimi `t4` ir `t5`** (`gateway/relayer.py`). `t4` užrašomas, kai
+  `wait_for_transaction_receipt` grąžina kvitą. Tada šliuzas klausia `eth_blockNumber`; pirmasis atsakymas
+  įrašomas kaip `headAtReceipt` (laikrodžio nereikia). `t5` užrašomas, kai mazgo galva pasiekia kvito
+  bloką (1 patvirtinimas).
+- **Lentelė rodo,** ar kvitas atėjo anksčiau, nei jo blokas tapo mazgo galva (išankstinis patvirtinimas),
+  ar tik tada (kanoninis blokas).
+
+**Lentelė D-1. `t4` reikšmė prieš ir po Denim**
+
+| Rinkinys | Data | Bloko periodas | Galva ≥ kvito blokas ties `t4` | `t4` anksčiau nei bloko laikas | `t5 − t4`, mediana |
+|---|---|---|---|---|---|
+| v2 `cc_base-sepolia_k1…k8` (5 failai) | 2026-10-15/16 | 2,0 s | **0 %** | 100 % (mediana −0,83…−1,87 s) | 1 094–1 310 ms |
+| v3 E2 (3 failai) | 2026-12-01 | 0,20 s | **100 %** | 15–31 % | 68–70 ms |
+| v3.1 P1, P6 | 2026-12-02 | 0,20 s | **100 %** | 2,5 % / 3,3 % | 72 / 75 ms |
+
+Šaltiniai: `experiments/analysis/v3_1_denim_t4_check.csv` (`experiments/denim_t4_check.py`, tik failų
+skaitymas). Po Denim „`t4` anksčiau nei bloko laikas“ atvejai yra artefaktas: bloko laikas sveikomis
+sekundėmis ir PC laikrodžio poslinkis. Lemia stulpelis „galva ≥ kvito blokas“, kuriam laikrodžio
+nereikia.
+
+**Išvados.**
+- **`t4` prieš Denim** buvo Flashblocks išankstinis patvirtinimas: kvitas ateidavo anksčiau, nei 2 s
+  blokas tapdavo mazgo galva. Užantspauduotą bloką žymėjo `t5`, 1,1–1,3 s vėliau
+  (`docs/measurements.md`, 2026-10-15 pataisa; `docs/thesis-brief.md` §4.5).
+- **`t4` po Denim** yra kvitas bloko, kuris jau yra kanoninė mazgo galva (200 ms blokas; dar „unsafe“,
+  ne safe ir ne finalized). `t5` ateina beveik iš karto (≈ 70 ms).
+- **Palyginamumas.** v3 ir v3.1 `latency_ms` (≈ 0,92–0,95 s) **neprilygsta** v1/v2 „≈ 1 s iki
+  išankstinio patvirtinimo“ – tai skirtingi įvykiai. Labiau jis artimas v1/v2 „iki užantspauduoto bloko“
+  matui (≈ 2,3–2,4 s), bet ir tai skirtingas blokų modelis, todėl tiesiogiai nelyginame. Komponentas
+  „grandinė (`t4 − t3`)“ (≈ 0,2 s) prieš ir po Denim yra panašaus dydžio, bet reiškia skirtingus dalykus.
+  v3 ir v3.1 tarpusavyje (o ir E2 V0 → V3 tą pačią dieną) palyginami.
+- **Baigtinumas (finality) po Denim nematuotas.** results-v2 reikšmės (Base safe ≈ 1,3–2 min, finalized
+  ≈ 17,5 min po `t4`; `docs/measurements.md`, „Session v2-1“) matuotos prieš Denim ir nuo kito `t4`. Jų
+  negalima taikyti v3 ir v3.1 duomenims.
 
 ### Papildomai – #40 patikra (laikyti kvitai virš užstato)
 
@@ -397,12 +513,13 @@ užstatu 0,45). Šaltinis: `experiments/analysis/v3_1_ai40_check.json`.
 
 ---
 
-## 4. Atnaujintos reikšmės darbo lentelėms (spec. „30 ir 33 lentelės“)
+## 4. Atnaujintos reikšmės: kainų lentelė ir šliuzo darbo lentelė
 
-Repozitorijoje nėra `docs/pakeitimai_v5` ir darbo teksto, todėl lentelės nurodytos pagal turinį.
-Specifikacijoje jos vadinamos 30 ir 33 lentelėmis; `docs/report_v3.md` tas pačias lenteles vadino 27
-(kainos) ir 29 (3-iš-3 palyginti su vienu parašu, įskaitant šliuzo darbą). **Numeraciją turi patikrinti
-autorius.**
+Toliau lentelės vadinamos pagal turinį. Numeracija nurodoma tik čia, vieną kartą:
+- **kainų lentelė** (mainnet kainos, 2026-10-14) darbe yra **30 lentelė**; `docs/report_v3.md` ją vadino
+  27 lentele;
+- **šliuzo darbo lentelė** (šliuzo darbas vienam kvitui, 3-iš-3 palyginti su vienu parašu) darbe yra
+  **33 lentelė**; `docs/report_v3.md` ją vadino 29 lentele.
 
 - **Kainų lentelė (mainnet, 2026-10-14 kainos).**
   - Vietoj Δ metodo (`v3_table27.csv`) naudoti P4-1 lentelę (`experiments/analysis/v3_1_p4_table27.csv`).
@@ -413,7 +530,8 @@ autorius.**
 - **Šliuzo darbo / palyginimo lentelė.**
   - Įrašyti P5: vienas parašas 6,546 ms (152,8/s), v2 3-iš-3 17,546 ms (57,0/s), v3 22,633 ms (44,2/s),
     visi tą pačią dieną.
-  - Iš P4-2 įrašyti dujų priedą: +16 239 (+26,3 %), simuliuota su `payout` baze, ne įvertis.
+  - Iš P4-2 įrašyti dujų priedą: +16 239 (+26,3 %), simuliuota su `payout` baze, ne įvertis. Šalia
+    pridėti lygiavertį v2 skaičių +22,6 % ir paaiškinimą, kodėl jie skiriasi (P4-3: gavėjo slotas).
   - Gyvas pralaidumas: 0,90 mokėjimo/s (P6) ir paaiškinimas, kad bloko periodas dabar 0,20 s.
 
 ---
@@ -453,12 +571,17 @@ autorius.**
      vienkartiniais raktais** (`merchant_location = pc_rate_attestor`), o ne Pi tarnybą.
 3. **Kainų lentelė.** Δ metodo reikšmes pakeisti simuliuotomis (P4-1). Šalia nurodyti Ethereum mazgo
    pakeitimą (eth.drpc.org) ir patikrą, kad mokesčių istorija sutampa.
-4. **3-iš-3 palyginti su vienu parašu.**
-   - +26,3 % dujų (ne +22,4 % įvertis).
+4. **3-iš-3 palyginti su vienu parašu (šliuzo darbo lentelė).**
+   - +26,3 % dujų (ne +22,4 % įvertis). v2 lygiavertis skaičius – +22,6 %. Skirtumą lemia vienas šaltas
+     saugojimo skaitymas, nes v3 gavėjas `payout` yra jau perskaitytame slote (P4-3, #49).
    - Šliuzo darbas 3,46× tą pačią dieną.
-5. **Pralaidumas (H2).** „Vienas atsiskaitymas 2 s blokui“ pakeisti taip: 2026-10 Base Sepolia blokas buvo
-   kas 2,0 s (0,50/s), o 2026-12 – kas 0,20 s, todėl sekvencinis šliuzas pasiekė 0,90/s, ribojamas
-   vieno mokėjimo kelionės. `docs/report_v3.md` 8.4 sk. prognozę reikia ištaisyti (#48).
+5. **Pralaidumas (H2) ir L2 vėlinimo apibrėžimas.**
+   - „Vienas atsiskaitymas 2 s blokui“ pakeisti taip: iki Denim (2026-10-21) Base Sepolia blokas buvo kas
+     2,0 s (0,50/s); po jo – kas 0,20 s, todėl sekvencinis šliuzas pasiekė 0,90/s, ribojamas vieno mokėjimo
+     kelionės. `docs/report_v3.md` 8.4 sk. prognozę reikia ištaisyti (#48).
+   - Kur darbe lyginami v1/v2 ir v3/v3.1 vėlinimai, nurodyti, kad `t4` prieš Denim buvo išankstinis
+     patvirtinimas, o po Denim – kanoninis 200 ms blokas (D-1 lentelė). Baigtinumo skaičius (≈ 17,5 min)
+     taikyti tik iki Denim duomenims.
 6. **Saugumo lentelė.** Pridėti 5 skyriaus eilutes; v3 eilutę h (biudžetas) pažymėti „gyvai“.
 7. **Ribotumai (papildyti).**
    - P3 n = 3 kiekvienam atvejui.
@@ -466,8 +589,8 @@ autorius.**
    - Testnet kainos `*_scaled`.
    - Įrenginio laiko žymos sveikomis sekundėmis keičia šliuzo atmetimo laiką iki vieno kvito (#47).
    - Toleranciją atitinkantys pertekliai gyvai netirti.
-8. **11 priedas (DI klaidos):** #42–#48 iš `docs/ai_errors.md`. Svarbiausios: #46 (atestuotojo
-   apvalinimas per sesiją), #47 ir #48.
+8. **11 priedas (DI klaidos):** #42–#49 iš `docs/ai_errors.md`. Svarbiausios: #46 (atestuotojo
+   apvalinimas per sesiją), #47, #48 (Denim) ir #49 (`payout` kainos prielaida).
 
 ---
 
@@ -482,6 +605,8 @@ autorius.**
   (iki 0,36 atkarpos leidimo toll profilyje). Sąžiningam srautui tai įtakos neturėjo (P1 0/120), bet
   ribinių profilių (didelis greitis prie pat ribos) atveju gali tekti žymas daryti tikslesnes. To negalima
   daryti keičiant `Voucher`: laukas yra paslaugos laukuose ir `serviceRef`.
+- **Baigtinumas po Denim nematuotas.** v3 ir v3.1 `t4` yra kanoninis 200 ms blokas (unsafe), ne safe ir ne
+  finalized. results-v2 baigtinumo reikšmės galioja tik iki Denim duomenims (D-1 lentelė).
 - **Jutiklio pažeidimai** testuoti tik su vienu specialiu egzemplioriumi (`sensorfault`, D2).
   Sąžiningas jutiklis gedimų jungiklio neturi, todėl tas pats procesas abiem atvejais netirtas.
 - **Pardavėjai tame pačiame Pi** (kiti Linux naudotojai). Kito įrenginio variantas (v3 E7) vis dar
@@ -522,7 +647,7 @@ Po pirmosios repeticijos autorius papildė P3:
 - **Diegimas.** Pi tarnybos atnaujintos autoriui pakartotinai paleidus `deploy/setup_v3_1_merchants.sh`.
 
 ### 8.4. Kitos sesijos klaidos
-Kitos šios sesijos klaidos: #42–#45, #47, #48 (`docs/ai_errors.md`).
+Kitos šios sesijos klaidos: #42–#45, #47–#49 (`docs/ai_errors.md`).
 
 ---
 

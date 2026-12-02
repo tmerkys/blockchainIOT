@@ -103,6 +103,8 @@ after any change to `merchant/` (it copies the code to `/opt/magis-merchant/app`
 | P4 | `python experiments/p4_costs.py` (Ethereum via eth.drpc.org, Base via mainnet.base.org, at blocks 26192178 / 52604441; read-only) | `experiments/analysis/v3_1_p4*.{csv,json}` |
 | P5 | `python experiments/p5_throughput.py` (never `throughput.py --part gateway`: it overwrites a results-v2 file) | `v3_1_p5*.{csv,json}` |
 | #40 | `python experiments/check_ai40_deposit.py` | `v3_1_ai40_check.json` |
+| P4 follow-up | `python experiments/p4_baseline_compare.py` (temporary Foundry project from `results-v2` + working tree, builds checked byte-identical, `eth_simulateV1` at the P4 blocks, local `anvil --steps-tracing`) | `v3_1_p4_baseline_compare.{json,_gas.csv}` |
+| Denim check | `python experiments/denim_t4_check.py` (files only: block period, `headAtReceipt` vs receipt block, `t5 − t4` per Base data set) | `v3_1_denim_t4_check.csv` |
 
 **Dry run first (anvil):** `python experiments/g4_dryrun.py up`, then the live sequence below with
 `G4_CONFIG` pointing at the dry config it writes, then `g4_dryrun.py down`.
@@ -141,4 +143,5 @@ Spend on 2026-12-02: 0.001147 ETH in total (0.000198 of it P3 deposits left lock
 per-block split is in `docs/measurements.md`. Rules learned (`docs/ai_errors.md` #45–#48): size every P3
 trial against every layer, including the device's whole-second timestamps; restart a merchant only before
 a block (its channel state is in memory); re-check the chain's block period before predicting throughput
-(Base Sepolia: 2.0 s in 2026-10, 0.20 s in 2026-12).
+(Base Sepolia: 2.0 s until the Denim upgrade on 2026-10-21 18:00 UTC, 0.20 s after it; `t4` was a Flashblocks
+pre-confirmation before Denim and a canonical-block receipt after it, and finality was measured only before it).

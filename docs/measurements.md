@@ -1680,3 +1680,19 @@ Plan and decisions: `docs/experiment-day-v3_1.md`, `docs/decisions.md` ("v3.1 G4
   file modified). One P3 trial off the predicted layer, explained (ai_errors #47), not a contradiction.
 - **Analysis (G5):** `experiments/analyze_v3_1.py` → `experiments/analysis/v3_1_p1_{latency,components,gas,welch}.csv`,
   `v3_1_p1_latency.png`, `v3_1_p2.csv`, `v3_1_p3.csv`, `v3_1_p6.csv`, `v3_1_g5.json`. Report: `docs/report_v3_1.md`.
+
+## v3.1 follow-up checks (2026-12-02, after the experiment day; read-only, nothing live)
+Asked by the author before reviewing `docs/report_v3_1.md`.
+- **Denim / `t4`:** Base Sepolia activated Denim on 2026-10-21 18:00 UTC (https://docs.base.org/upgrades/denim/200ms-blocks:
+  canonical 200 ms blocks, Flashblocks retired, header timestamps still whole seconds). `experiments/denim_t4_check.py`
+  (files only) → `experiments/analysis/v3_1_denim_t4_check.csv`: v2 `cc_*` files (2026-10-15/16, before Denim) block
+  period 2.0 s, receipt ahead of the node's head in 100 % of rows, `t5 − t4` 1,094–1,310 ms; v3 E2 and v3.1 P1/P6 (after)
+  0.20 s, head already at the receipt's block in 100 %, `t5 − t4` 68–75 ms. Base finality was measured only before Denim
+  (v2-1). `docs/ai_errors.md` #48 extended.
+- **P4 baseline:** `experiments/p4_baseline_compare.py` (temporary Foundry project; five builds checked byte-identical to the
+  repo / results-v2 builds; `eth_simulateV1` at Ethereum 26,192,178 via eth.drpc.org and Base 52,604,441 via
+  mainnet.base.org; local anvil `--steps-tracing`) → `experiments/analysis/v3_1_p4_baseline_compare.json`,
+  `v3_1_p4_baseline_compare_gas.csv`. Later-settle overhead, Ethereum: v2 as reported +14,301 (+22.7 %), v2 like for like
+  +14,245 (+22.6 %), v3 like for like +16,247 (+26.4 %). Cause: v3 `payout` shares slot 7 with `closed` (warm read) while
+  v2's receiver `merchant` had its own slot (cold read in the baseline); SLOAD cold 7/6 (v2 3-of-3/baseline) vs 7/5 (v3).
+  `docs/ai_errors.md` #49.
