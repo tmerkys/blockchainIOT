@@ -1,0 +1,34 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026 --match-test invariant_I1_conservation
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 139.14ms
+Compiler run successful with warnings:
+Warning (5667): Unused function parameter. Remove or comment out the variable name to silence this warning.
+   --> src/PaymentChannel.sol:186:9:
+    |
+186 |         bytes calldata sigGateway,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[PASS] invariant_I1_conservation() (runs: 256, calls: 12800, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 2107  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 2159  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 2173  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 2097  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 2169  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 2095  | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 14.80s (14.79s CPU time)
+
+Ran 1 test suite in 14.80s (14.80s CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)

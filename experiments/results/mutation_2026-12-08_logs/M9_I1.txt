@@ -1,0 +1,51 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026 --match-test invariant_I1_conservation
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 100.33ms
+Compiler run successful with warnings:
+Warning (5667): Unused function parameter. Remove or comment out the variable name to silence this warning.
+  --> src/PaymentChannel.sol:90:9:
+   |
+90 |         bytes calldata merchantConsent
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Warning (2072): Unused local variable.
+  --> src/PaymentChannel.sol:97:9:
+   |
+97 |         bytes32 terms = _hashTypedDataV4(_hashOpenTerms(device, gateway, merchant, payout, consentDeadline));
+   |         ^^^^^^^^^^^^^
+
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I1: contract balance: 11000000000000015903 != 11000000000000000000]
+	[Sequence] (original: 4, shrunk: 1)
+		sender=0x0000000000000000000000000000000000002226 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openAttack(uint256,uint256,uint256) args=[0, 8566, 15903 [1.59e4]]
+ invariant_I1_conservation() (runs: 1, calls: 4, reverts: 0)
+
+â•­----------------+------------+-------+---------+----------â•®
+| Contract       | Selector   | Calls | Reverts | Discards |
++==========================================================+
+| ChannelHandler | openAttack | 2     | 0       | 0        |
+|----------------+------------+-------+---------+----------|
+| ChannelHandler | replay     | 1     | 0       | 0        |
+|----------------+------------+-------+---------+----------|
+| ChannelHandler | warp       | 1     | 0       | 0        |
+â•°----------------+------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 11.96ms (7.48ms CPU time)
+
+Ran 1 test suite in 13.49ms (11.96ms CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I1: contract balance: 11000000000000015903 != 11000000000000000000]
+	[Sequence] (original: 4, shrunk: 1)
+		sender=0x0000000000000000000000000000000000002226 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openAttack(uint256,uint256,uint256) args=[0, 8566, 15903 [1.59e4]]
+ invariant_I1_conservation() (runs: 1, calls: 4, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796764343,"event":"failure","invariant":"invariant_I1_conservation","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"I1: contract balance: 11000000000000015903 != 11000000000000000000"}

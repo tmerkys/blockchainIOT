@@ -1,0 +1,63 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 90.22ms
+Compiler run successful!
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I2: value reached an unexpected address: 1 != 0] invariant_I2_onlyPayoutAndFunder
+	[Sequence] (original: 6, shrunk: 1)
+		sender=0x0Cc956625f8ec2dDf003278c0de8fed9171DbA4d addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[514758962326704948459002434249079345089313431351228 [5.147e50], 172085323748163668183863306 [1.72e26], 527321929804388333670109988319204 [5.273e32], 115792089237316195423570985008687907853269984665640564039457584007913129639934 [1.157e77], 115792089237316195423570985008687907853269984665640564039457584007913129639933 [1.157e77]]
+
+PaymentChannelInvariantTest invariants: 1/7 invariants broken
+[PASS] invariant_I1_conservation
+[FAIL: I2: value reached an unexpected address: 1 != 0] invariant_I2_onlyPayoutAndFunder
+[PASS] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 2121  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 2147  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 2146  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 2157  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 2081  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 2148  | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 19.31s (19.30s CPU time)
+
+Ran 1 test suite in 19.31s (19.31s CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I2: value reached an unexpected address: 1 != 0] invariant_I2_onlyPayoutAndFunder
+	[Sequence] (original: 6, shrunk: 1)
+		sender=0x0Cc956625f8ec2dDf003278c0de8fed9171DbA4d addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[514758962326704948459002434249079345089313431351228 [5.147e50], 172085323748163668183863306 [1.72e26], 527321929804388333670109988319204 [5.273e32], 115792089237316195423570985008687907853269984665640564039457584007913129639934 [1.157e77], 115792089237316195423570985008687907853269984665640564039457584007913129639933 [1.157e77]]
+
+PaymentChannelInvariantTest invariants: 1/7 invariants broken
+[PASS] invariant_I1_conservation
+[FAIL: I2: value reached an unexpected address: 1 != 0] invariant_I2_onlyPayoutAndFunder
+[PASS] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796769995,"event":"failure","invariant":"invariant_I2_onlyPayoutAndFunder","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"I2: value reached an unexpected address: 1 != 0"}

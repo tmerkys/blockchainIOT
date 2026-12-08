@@ -1,0 +1,43 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026 --match-test invariant_I3_noUnauthorisedSuccess
+
+No files changed, compilation skipped
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: paid or nonce decreased: 1 != 0]
+	[Sequence] (original: 31, shrunk: 1)
+		sender=0x000000000000000000000000000000000000114C addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=close(uint256,uint256,uint256,uint256,uint256) args=[5, 11, 64, 10, 17005 [1.7e4]]
+ invariant_I3_noUnauthorisedSuccess() (runs: 1, calls: 31, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 4     | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 6     | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 8     | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 5     | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 3     | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 5     | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 213.56ms (208.51ms CPU time)
+
+Ran 1 test suite in 215.55ms (213.56ms CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: paid or nonce decreased: 1 != 0]
+	[Sequence] (original: 31, shrunk: 1)
+		sender=0x000000000000000000000000000000000000114C addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=close(uint256,uint256,uint256,uint256,uint256) args=[5, 11, 64, 10, 17005 [1.7e4]]
+ invariant_I3_noUnauthorisedSuccess() (runs: 1, calls: 31, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796764136,"event":"failure","invariant":"invariant_I3_noUnauthorisedSuccess","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"paid or nonce decreased: 1 != 0"}

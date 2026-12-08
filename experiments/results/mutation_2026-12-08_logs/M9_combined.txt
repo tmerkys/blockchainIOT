@@ -1,0 +1,86 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 86.17ms
+Compiler run successful with warnings:
+Warning (5667): Unused function parameter. Remove or comment out the variable name to silence this warning.
+  --> src/PaymentChannel.sol:90:9:
+   |
+90 |         bytes calldata merchantConsent
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Warning (2072): Unused local variable.
+  --> src/PaymentChannel.sol:97:9:
+   |
+97 |         bytes32 terms = _hashTypedDataV4(_hashOpenTerms(device, gateway, merchant, payout, consentDeadline));
+   |         ^^^^^^^^^^^^^
+
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I1: contract balance: 11000000000000015903 != 11000000000000000000] invariant_I1_conservation
+	[Sequence] (original: 4, shrunk: 1)
+		sender=0x0000000000000000000000000000000000002226 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openAttack(uint256,uint256,uint256) args=[0, 8566, 15903 [1.59e4]]
+
+[FAIL: openAttack accepted, mode 1: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 4, shrunk: 1)
+		sender=0x0000000000000000000000000000000000002226 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openAttack(uint256,uint256,uint256) args=[0, 8566, 15903 [1.59e4]]
+
+PaymentChannelInvariantTest invariants: 2/7 invariants broken
+[FAIL: I1: contract balance: 11000000000000015903 != 11000000000000000000] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: openAttack accepted, mode 1: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+2 invariant failure(s) persisted to cache/invariant\failures\PaymentChannelInvariantTest â€” rerun to shrink
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 2107  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 2159  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 2173  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 2097  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 2169  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 2095  | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 17.59s (17.59s CPU time)
+
+Ran 1 test suite in 17.59s (17.59s CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I1: contract balance: 11000000000000015903 != 11000000000000000000] invariant_I1_conservation
+	[Sequence] (original: 4, shrunk: 1)
+		sender=0x0000000000000000000000000000000000002226 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openAttack(uint256,uint256,uint256) args=[0, 8566, 15903 [1.59e4]]
+
+[FAIL: openAttack accepted, mode 1: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 4, shrunk: 1)
+		sender=0x0000000000000000000000000000000000002226 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openAttack(uint256,uint256,uint256) args=[0, 8566, 15903 [1.59e4]]
+
+PaymentChannelInvariantTest invariants: 2/7 invariants broken
+[FAIL: I1: contract balance: 11000000000000015903 != 11000000000000000000] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: openAttack accepted, mode 1: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+2 invariant failure(s) persisted to cache/invariant\failures\PaymentChannelInvariantTest â€” rerun to shrink
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796763764,"event":"failure","invariant":"invariant_I1_conservation","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"I1: contract balance: 11000000000000015903 != 11000000000000000000"}
+{"timestamp":1796763764,"event":"failure","invariant":"invariant_I3_noUnauthorisedSuccess","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"openAttack accepted, mode 1: 1 != 0"}

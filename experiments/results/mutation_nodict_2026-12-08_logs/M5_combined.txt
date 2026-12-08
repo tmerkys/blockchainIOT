@@ -1,0 +1,83 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 87.93ms
+Compiler run successful!
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: an authorised call was rejected: 1 != 0] invariant_I1_conservation
+	[Sequence] (original: 51, shrunk: 1)
+		sender=0xAD1909f75677e2900B3A4A0bd54233faA06F545B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[14, 255861 [2.558e5], 63066482035942462886764597595608906541785078772589166285814629891564407904919 [6.306e76], 1057986413404899637058855946814737335 [1.057e36], 11190336391296248127791766207253476678030771079 [1.119e46]]
+
+[FAIL: settle accepted without authorisation, kind 1, sigOk 111: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 16, shrunk: 1)
+		sender=0x13926C82624646e06280BA7CbbA79D7A04f6464B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[0, 41079870330 [4.107e10], 9203797433396316483674163711134928397807341740103557933526461 [9.203e60], 74209598150952131039451148377000797495539133321895026211071966512243807316271 [7.42e76], 1136344862715952344094460761110295418766291476165483252678839 [1.136e60]]
+
+[FAIL: I6: channel paid beyond its deposit: 51808230835898687070 > 51808230794818816740] invariant_I6_solvency
+	[Sequence] (original: 16, shrunk: 1)
+		sender=0x13926C82624646e06280BA7CbbA79D7A04f6464B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[0, 41079870330 [4.107e10], 9203797433396316483674163711134928397807341740103557933526461 [9.203e60], 74209598150952131039451148377000797495539133321895026211071966512243807316271 [7.42e76], 1136344862715952344094460761110295418766291476165483252678839 [1.136e60]]
+
+PaymentChannelInvariantTest invariants: 3/7 invariants broken
+[FAIL: an authorised call was rejected: 1 != 0] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: settle accepted without authorisation, kind 1, sigOk 111: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[FAIL: I6: channel paid beyond its deposit: 51808230835898687070 > 51808230794818816740] invariant_I6_solvency
+[PASS] invariant_callSummary
+3 invariant failure(s) persisted to cache/invariant\failures\PaymentChannelInvariantTest â€” rerun to shrink
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 2121  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 2147  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 2146  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 2157  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 2081  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 2148  | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 14.23s (14.22s CPU time)
+
+Ran 1 test suite in 14.23s (14.23s CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: an authorised call was rejected: 1 != 0] invariant_I1_conservation
+	[Sequence] (original: 51, shrunk: 1)
+		sender=0xAD1909f75677e2900B3A4A0bd54233faA06F545B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[14, 255861 [2.558e5], 63066482035942462886764597595608906541785078772589166285814629891564407904919 [6.306e76], 1057986413404899637058855946814737335 [1.057e36], 11190336391296248127791766207253476678030771079 [1.119e46]]
+
+[FAIL: settle accepted without authorisation, kind 1, sigOk 111: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 16, shrunk: 1)
+		sender=0x13926C82624646e06280BA7CbbA79D7A04f6464B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[0, 41079870330 [4.107e10], 9203797433396316483674163711134928397807341740103557933526461 [9.203e60], 74209598150952131039451148377000797495539133321895026211071966512243807316271 [7.42e76], 1136344862715952344094460761110295418766291476165483252678839 [1.136e60]]
+
+[FAIL: I6: channel paid beyond its deposit: 51808230835898687070 > 51808230794818816740] invariant_I6_solvency
+	[Sequence] (original: 16, shrunk: 1)
+		sender=0x13926C82624646e06280BA7CbbA79D7A04f6464B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[0, 41079870330 [4.107e10], 9203797433396316483674163711134928397807341740103557933526461 [9.203e60], 74209598150952131039451148377000797495539133321895026211071966512243807316271 [7.42e76], 1136344862715952344094460761110295418766291476165483252678839 [1.136e60]]
+
+PaymentChannelInvariantTest invariants: 3/7 invariants broken
+[FAIL: an authorised call was rejected: 1 != 0] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: settle accepted without authorisation, kind 1, sigOk 111: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[FAIL: I6: channel paid beyond its deposit: 51808230835898687070 > 51808230794818816740] invariant_I6_solvency
+[PASS] invariant_callSummary
+3 invariant failure(s) persisted to cache/invariant\failures\PaymentChannelInvariantTest â€” rerun to shrink
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796770015,"event":"failure","invariant":"invariant_I1_conservation","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"I1: channel paid beyond its deposit: 51808230835898687070 > 51808230794818816740"}
+{"timestamp":1796770015,"event":"failure","invariant":"invariant_I3_noUnauthorisedSuccess","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"settle accepted without authorisation, kind 1, sigOk 111: 1 != 0"}
+{"timestamp":1796770015,"event":"failure","invariant":"invariant_I6_solvency","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"I6: channel paid beyond its deposit: 51808230835898687070 > 51808230794818816740"}

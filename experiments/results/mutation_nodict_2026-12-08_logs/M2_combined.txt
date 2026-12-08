@@ -1,0 +1,69 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 86.11ms
+Compiler run successful with warnings:
+Warning (5667): Unused function parameter. Remove or comment out the variable name to silence this warning.
+   --> src/PaymentChannel.sol:187:9:
+    |
+187 |         bytes calldata sigMerchant
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: close accepted without authorisation, kind 1, sigOk 110: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 32, shrunk: 1)
+		sender=0xbEf2fAe6f59a98f8CC9bBCd68B278380350A4F20 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=close(uint256,uint256,uint256,uint256,uint256) args=[294856623492463796846257054766377108750017797080205751736902514915609153620 [2.948e74], 115792089237316195423570985008687907853269984665640564039457584007913129639932 [1.157e77], 65294480186141165770125565477296 [6.529e31], 1745882624884673645343229449357054844564474154073039628166632051461413454652 [1.745e75], 1782397797932754991123918043051842206 [1.782e36]]
+
+PaymentChannelInvariantTest invariants: 1/7 invariants broken
+[PASS] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: close accepted without authorisation, kind 1, sigOk 110: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 2121  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 2147  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 2146  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 2157  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 2081  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 2148  | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 21.31s (21.30s CPU time)
+
+Ran 1 test suite in 21.31s (21.31s CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: close accepted without authorisation, kind 1, sigOk 110: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 32, shrunk: 1)
+		sender=0xbEf2fAe6f59a98f8CC9bBCd68B278380350A4F20 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=close(uint256,uint256,uint256,uint256,uint256) args=[294856623492463796846257054766377108750017797080205751736902514915609153620 [2.948e74], 115792089237316195423570985008687907853269984665640564039457584007913129639932 [1.157e77], 65294480186141165770125565477296 [6.529e31], 1745882624884673645343229449357054844564474154073039628166632051461413454652 [1.745e75], 1782397797932754991123918043051842206 [1.782e36]]
+
+PaymentChannelInvariantTest invariants: 1/7 invariants broken
+[PASS] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: close accepted without authorisation, kind 1, sigOk 110: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796769940,"event":"failure","invariant":"invariant_I3_noUnauthorisedSuccess","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"close accepted without authorisation, kind 1, sigOk 110: 1 != 0"}

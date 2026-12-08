@@ -1,0 +1,77 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 87.03ms
+Compiler run successful with warnings:
+Warning (5667): Unused function parameter. Remove or comment out the variable name to silence this warning.
+   --> src/PaymentChannel.sol:185:9:
+    |
+185 |         bytes calldata sigDevice,
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: settle accepted without authorisation, kind 1, sigOk 011: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 28, shrunk: 5)
+		sender=0x0A2a65BfF71d1D76Baa77758b241444160482184 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[0, 0]
+		sender=0x000000000000000000000000000000000000528C addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[9823, 17248 [1.724e4]]
+		sender=0x0000000000000000000000000000000000000501 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[2066300642762021312465711599968983471 [2.066e36], 1452056408627942316532187369981148551 [1.452e36]]
+		sender=0x000000000000000000000000000000000000101B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[4501087440034392603681518 [4.501e24], 1886463207826169705013491767428909099769628867096923447321237236665314011 [1.886e72]]
+		sender=0x0000000000000000000000000000000000001584 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[35293376474123954342553 [3.529e22], 51868841080544522518492801906459734208672736314761921 [5.186e52], 2912987944712798735056789565251182599819179187 [2.912e45], 8992377328735250016375206790000 [8.992e30], 40311527106955538188816215968494959526714969566538442426258206 [4.031e61]]
+
+PaymentChannelInvariantTest invariants: 1/7 invariants broken
+[PASS] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: settle accepted without authorisation, kind 1, sigOk 011: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 2107  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 2159  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 2173  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 2097  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 2169  | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 2095  | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 41.53s (41.53s CPU time)
+
+Ran 1 test suite in 41.54s (41.53s CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: settle accepted without authorisation, kind 1, sigOk 011: 1 != 0] invariant_I3_noUnauthorisedSuccess
+	[Sequence] (original: 28, shrunk: 5)
+		sender=0x0A2a65BfF71d1D76Baa77758b241444160482184 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[0, 0]
+		sender=0x000000000000000000000000000000000000528C addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[9823, 17248 [1.724e4]]
+		sender=0x0000000000000000000000000000000000000501 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[2066300642762021312465711599968983471 [2.066e36], 1452056408627942316532187369981148551 [1.452e36]]
+		sender=0x000000000000000000000000000000000000101B addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=openChannel(uint256,uint256) args=[4501087440034392603681518 [4.501e24], 1886463207826169705013491767428909099769628867096923447321237236665314011 [1.886e72]]
+		sender=0x0000000000000000000000000000000000001584 addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[35293376474123954342553 [3.529e22], 51868841080544522518492801906459734208672736314761921 [5.186e52], 2912987944712798735056789565251182599819179187 [2.912e45], 8992377328735250016375206790000 [8.992e30], 40311527106955538188816215968494959526714969566538442426258206 [4.031e61]]
+
+PaymentChannelInvariantTest invariants: 1/7 invariants broken
+[PASS] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[FAIL: settle accepted without authorisation, kind 1, sigOk 011: 1 != 0] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 256, calls: 12800, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796763525,"event":"failure","invariant":"invariant_I3_noUnauthorisedSuccess","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"settle accepted without authorisation, kind 1, sigOk 011: 1 != 0"}
