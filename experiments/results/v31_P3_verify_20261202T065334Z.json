@@ -1,0 +1,460 @@
+{
+  "utc": "2026-12-02T06:53:34+00:00",
+  "rpcHost": "base-sepolia.g.alchemy.com",
+  "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+  "channels": 45,
+  "not_ok": 0,
+  "rows": [
+    {
+      "channel": "0xd99aA3d5310B07dC58CE84b25BAb9fe434D51091",
+      "case": "toll.rate_fresh",
+      "rep": 0,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x5332bDF2129E3e5b9A3CC8e13f006E728387D23C",
+      "case": "toll.rate_fresh",
+      "rep": 1,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x045Af8fb1AA0eB5e6DD55762e31cb45C5C470dED",
+      "case": "toll.rate_fresh",
+      "rep": 2,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x53624D9724E0Ac42e89129520BCd0f5D1829a462",
+      "case": "toll.rate_full",
+      "rep": 0,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x5F5f743022279D9E0400D39f86D4207A9482c3b5",
+      "case": "toll.rate_full",
+      "rep": 1,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x9cea5cC8adb7cb43988e98a7AC1177602A2E88eA",
+      "case": "toll.rate_full",
+      "rep": 2,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xFBD59d930106CAcDc0011aF069732FF214FF4E96",
+      "case": "toll.rate_fresh_agree",
+      "rep": 0,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x00a0850DCF4cAc2E7aE285eCe601f47Bb23e59b8",
+      "case": "toll.rate_fresh_agree",
+      "rep": 1,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xB62781858acdE471c5f58bD35a1F5EF2f43Aa282",
+      "case": "toll.rate_fresh_agree",
+      "rep": 2,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x95901E40AaD8CD1EDC8b7f0E8D5A9B07934D25dE",
+      "case": "toll.rate_full_agree",
+      "rep": 0,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x0FE601F64acA9015BB1429Db3c9974C18b88D4E8",
+      "case": "toll.rate_full_agree",
+      "rep": 1,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xb3f0525A7170A952A0dA78E64be4e1F94A04a401",
+      "case": "toll.rate_full_agree",
+      "rep": 2,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xc1921191E80826a0cd8119F2DC9cC2cf008a7264",
+      "case": "toll.over8",
+      "rep": 0,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xbe8Cd656909BF31e3b1BA6EfE38b97B4048a26a2",
+      "case": "toll.over8",
+      "rep": 1,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x0CFd57d920792f1133FE4400fB1449eF88B74100",
+      "case": "toll.over8",
+      "rep": 2,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x2ee9174512e5148D4bd923eB1544C7c57c579160",
+      "case": "toll.over30",
+      "rep": 0,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x37D731De7e0f8b74FC01D8B275f62fA58BAE6900",
+      "case": "toll.over30",
+      "rep": 1,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xBc5638C1e8dF5EC07Aa02418b7F5B8e44A89063d",
+      "case": "toll.over30",
+      "rep": 2,
+      "deposit": 8000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x6064a6081040672e8eb7DA596766Ef43Ca1AdbdA",
+      "case": "agent.rate",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xf5aFE1bf99a0Bbe408d2E6bAe851258A4246696c",
+      "case": "agent.rate",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xAaaACEecB81257506b29538A34b01a229f7503Fc",
+      "case": "agent.rate",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xD931D06407d1cE235eF573bb4F84b4034b0cE9f5",
+      "case": "agent.rate_agree",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xB7b5FC4544F55BBB74DDE0AFE7A87596fA908289",
+      "case": "agent.rate_agree",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x474685A3FEC67546001e615DeAC29B43Bf312ecf",
+      "case": "agent.rate_agree",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xFb5D46926097424E7794d4A6b18e2B652402Fa73",
+      "case": "agent.over8",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x6918eef8B1959192e3037CD35827Fd79C1188b0b",
+      "case": "agent.over8",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xaa090bAC69cdf909F6C7d730F3fA577cF78773c1",
+      "case": "agent.over8",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x0a59aC7a87137964b02A3069E713D1c0190758B1",
+      "case": "agent.over30",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x5424b53386aCEf0886dc8FAc4EdBD68CA37fab70",
+      "case": "agent.over30",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xb274B647c7644f97Af5291D7b5cC7Bd103DBac4b",
+      "case": "agent.over30",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xAECb88299721558532D4063441D62c6B5df5eDe9",
+      "case": "agent.budget",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x93f2e9214b7A7834686B61F18591D9C68Cb7760C",
+      "case": "agent.budget",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x26a6EE99CfF4703A029764EE51FC360b838D2f87",
+      "case": "agent.budget",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x237724D9887160d0473E929513220B527DbD3223",
+      "case": "sensor.rate",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xf9233DeD28e117a18461C0A04e9645Be99127758",
+      "case": "sensor.rate",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x80C17eBE217cFAdbfd67337f5606785e4377d8b0",
+      "case": "sensor.rate",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xE2cAecE35B02bAc612938BeC91d4B4499271F78a",
+      "case": "sensor.over8",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0xCDc33A5C849792B0Bc00f783899ecfF57031153d",
+      "case": "sensor.over8",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x89411ABe330c8AE1FaAD7790C49e62bad940311a",
+      "case": "sensor.over8",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x250797d38Cfe4E397401d62dd3371780Dc15e749",
+      "case": "sensor.over30",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x96B5BeFd60ebBb41E39192df644D829cDEe39E1C",
+      "case": "sensor.over30",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x731c207A2679BBd81FBE43c7a53eE904bB061A22",
+      "case": "sensor.over30",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x1DCe1725E612b1A5203C48985eA7743005455cFd",
+      "case": "sensor.badsig",
+      "rep": 0,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x595B782aB986A409326fa35cE7bdE009334349E5",
+      "case": "sensor.badsig",
+      "rep": 1,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    },
+    {
+      "channel": "0x9BFa1dA39cae3C62ce2984dE38e5D16Fe714A9Ed",
+      "case": "sensor.badsig",
+      "rep": 2,
+      "deposit": 2000000000000,
+      "paid": 0,
+      "nonce": 0,
+      "closed": false,
+      "ok": true
+    }
+  ],
+  "locked_deposits_wei": 198000000000000
+}

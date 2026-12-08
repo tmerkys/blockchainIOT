@@ -15,6 +15,7 @@ makes the merchant refuse, never overpay.
 
 from __future__ import annotations
 
+import math
 import random
 import threading
 from dataclasses import dataclass
@@ -39,8 +40,16 @@ class MerchantMeter:
         self._rng = random.Random(seed)
         self._sessions: dict[tuple[str, str], _Session] = {}
         self._lock = threading.Lock()
+        # v3.1 G4 P3 "attestor agrees": the service on a channel REALLY runs at factor x the
+        # profile's nominal rate (the vehicle drives 160 km/h, the edge server serves 2 req/s).
+        # Set only through the rate switch (MERCHANT_RATE_SWITCH=1, never on the Pi instances).
+        self._factors: dict[str, float] = {}
 
-    def reading(self, channel: str, session_id: str, not_before: float | None = None) -> float:
+    def set_factor(self, channel: str, factor: float) -> None:
+        with self._lock:
+            self._factors[channel.lower()] = float(factor)
+
+    def reading(self, channel: str, session_id: str, not_before: float | None = None, *, exact: bool = False) -> float:
         """Cumulative units this meter has measured for the session, as of now (own clock).
 
         `not_before` is the merchant's OWN clock time of its last countersign on this
@@ -53,15 +62,24 @@ class MerchantMeter:
             s = self._sessions.get(key)
             if s is None:
                 noise = self.profile.simulator.meter_noise
-                start = now - self.profile.simulator.tick_seconds
+                # one tick of the ACTUAL service: at factor x the nominal rate a tick is 1/factor as long
+                # (rate switch only; factor 1 = unchanged). Without it an agreeing attestor at 2 req/s
+                # would read 4 requests against the device's first 1 and refuse (P3 sizing, ai_errors #45).
+                start = now - self.profile.simulator.tick_seconds / self._factors.get(key[0], 1.0)
                 if not_before is not None:
                     start = max(start, min(not_before, now))
                 s = _Session(start=start, t_last=start, exact_units=0.0,
                              gain=self._rng.uniform(-noise, noise) if noise else 0.0)
                 self._sessions[key] = s
             if now > s.t_last:
-                s.exact_units += self.charger.energy_units(s.t_last, now) * (1.0 + s.gain)
+                s.exact_units += (self.charger.energy_units(s.t_last, now) * (1.0 + s.gain)
+                                  * self._factors.get(key[0], 1.0))
                 s.t_last = now
+            if self.profile.counter and not exact:
+                # v3.1 G1: a counter (toll operator's segment count) reports whole units. The
+                # attestor's channel comparison uses exact=True and floors the CHANNEL total
+                # (flooring per session lost up to 1 unit per session; ai_errors #46).
+                return float(math.floor(s.exact_units))
             return s.exact_units
 
     def session_start(self, channel: str, session_id: str) -> float | None:

@@ -1,4 +1,4 @@
-# Replication guide — prototype v3 (`results-v3`)
+# Replication guide — prototype v3 (`results-v3`) and v3.1
 
 How to rebuild the v3 prototype and rerun its experiments (E1–E5) from a clean clone of the
 `results-v3` tag. Results v1/v2 are reproduced from their own tags (`results-v1`, `results-v2`); the
@@ -84,3 +84,64 @@ apart; E4 live needs a fresh channel per trial (`docs/ai_errors.md` #23).
 Gas *prices* and L1 data fees (re-read on the day; gas *units* are stable), the RPC node's latency,
 the WiFi environment, and the PC clock's NTP state. That is why every number in the report is
 paired with its date, commit and source file.
+
+## 7. v3.1 — service profiles and experiment day P1–P6 (commands as run on 2026-12-02)
+Branch `v3.1-profiles` (tag `results-v3.1` once the author has committed and tagged). Report
+`docs/report_v3_1.md`; plan and pre-flight checklist `docs/experiment-day-v3_1.md`; decisions D1–D4 and the
+P3 sizing in `docs/decisions.md` ("v3.1 G4"). Tests on this tree: `pytest -q` 409 passed (1 skipped),
+`forge test` 75/75.
+
+**Pi merchant roles** (in addition to §3): `cd ~/magis && sudo sh deploy/setup_v3_1_merchants.sh` adds
+`magis-merchant@{toll,sensor,agent,sensorfault}` (:8110, :8120, :8130, :8121), each its own key in its own
+env file (an existing file and key are kept; only addresses are printed). Only `sensorfault` gets
+`MERCHANT_SENSOR_FAULT=1` (D2); the script fails if any Pi env file has `MERCHANT_RATE_SWITCH`. Re-run it
+after any change to `merchant/` (it copies the code to `/opt/magis-merchant/app` and restarts all five).
+
+**Offline (no Pi, no testnet ETH):**
+| ID | Command | Output |
+|---|---|---|
+| P4 | `python experiments/p4_costs.py` (Ethereum via eth.drpc.org, Base via mainnet.base.org, at blocks 26192178 / 52604441; read-only) | `experiments/analysis/v3_1_p4*.{csv,json}` |
+| P5 | `python experiments/p5_throughput.py` (never `throughput.py --part gateway`: it overwrites a results-v2 file) | `v3_1_p5*.{csv,json}` |
+| #40 | `python experiments/check_ai40_deposit.py` | `v3_1_ai40_check.json` |
+| P4 follow-up | `python experiments/p4_baseline_compare.py` (temporary Foundry project from `results-v2` + working tree, builds checked byte-identical, `eth_simulateV1` at the P4 blocks, local `anvil --steps-tracing`) | `v3_1_p4_baseline_compare.{json,_gas.csv}` |
+| Denim check | `python experiments/denim_t4_check.py` (files only: block period, `headAtReceipt` vs receipt block, `t5 − t4` per Base data set) | `v3_1_denim_t4_check.csv` |
+
+**Dry run first (anvil):** `python experiments/g4_dryrun.py up`, then the live sequence below with
+`G4_CONFIG` pointing at the dry config it writes, then `g4_dryrun.py down`.
+
+**Live, one block at a time, never in parallel** (each block starts with the pre-flight, which also runs
+`experiments/preflight_v3_1.py` for rule 11 and writes `g4_check_*.json`):
+```bash
+python experiments/p1_stack.py sync-pi          # same code hash on PC and Pi (stashes Pi changes, never discards)
+python experiments/p1_stack.py start --pairs ev,toll,sensor,agent,sensorfault
+python experiments/p1_stack.py pi-config         # per-pair overlays ~/magis/.env.g4.<pair> on the Pi
+python experiments/p1_stack.py check --block P1
+python experiments/runner_v3_1.py provision --block P1 --max-spend-wei 2500000000000000
+python experiments/runner_v3_1.py p1 --rounds 10 --batch 3 --seed 2026120201 --max-spend-wei 2300000000000000
+python experiments/p1_stack.py check --block P6 --pairs ev
+python experiments/runner_v3_1.py provision --block P6 --max-spend-wei 600000000000000
+python experiments/runner_v3_1.py p6 --n 30 --seed 2026120206 --max-spend-wei 600000000000000
+python experiments/runner_v3_1.py close --block P1
+python experiments/runner_v3_1.py close --block P6
+python experiments/p1_stack.py check --block P2
+python experiments/runner_v3_1.py provision --block P2 --max-spend-wei 300000000000000
+python experiments/runner_v3_1.py p2 --ticks 50 --seed 2026120202 --max-spend-wei 300000000000000
+# P3: PC-side "attestor agrees" instances (throwaway keys, 127.0.0.1 only), then their gateways
+python experiments/rate_attestors.py up
+python experiments/p1_stack.py start --pairs tollrate,agentrate
+python experiments/p1_stack.py pi-config
+python experiments/p1_stack.py check --block P3 --pairs toll,agent,sensorfault,tollrate,agentrate
+python experiments/p3_violations.py provision --reps 3 --max-spend-wei 1000000000000000
+python experiments/p3_violations.py run --seed 2026120203
+python experiments/rate_attestors.py down        # stops them and deletes the throwaway key files
+python experiments/p3_violations.py verify --rpc-var BASE_SEPOLIA_DEDICATED_RPC_URL   # D4: paid = 0, nonce = 0
+python scripts/verify_onchain.py --rpc-var BASE_SEPOLIA_DEDICATED_RPC_URL --csv experiments/results/v31_P1_<utc>.csv   # and P6; closes with --tx per close row
+python experiments/p1_stack.py stop
+python experiments/analyze_v3_1.py              # G5: experiments/analysis/v3_1_p{1,2,3,6}*, v3_1_g5.json
+```
+Spend on 2026-12-02: 0.001147 ETH in total (0.000198 of it P3 deposits left locked by design, D4); the
+per-block split is in `docs/measurements.md`. Rules learned (`docs/ai_errors.md` #45–#48): size every P3
+trial against every layer, including the device's whole-second timestamps; restart a merchant only before
+a block (its channel state is in memory); re-check the chain's block period before predicting throughput
+(Base Sepolia: 2.0 s until the Denim upgrade on 2026-10-21 18:00 UTC, 0.20 s after it; `t4` was a Flashblocks
+pre-confirmation before Denim and a canonical-block receipt after it, and finality was measured only before it).

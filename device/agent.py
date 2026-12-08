@@ -83,8 +83,10 @@ class AgentConfig:
         given: the gateway checks against the same profile. Without one the v2
         constructor arguments apply (unit tests, legacy callers)."""
         if profile is not None:
-            if profile.price_per_units != MWH_PER_KWH:
+            if profile.simulator.kind == "kwh_meter" and profile.price_per_units != MWH_PER_KWH:
                 raise ValueError(f"profile {profile.id}: the kWh agent prices per mWh")
+            # v3.1: for other kinds this is the price per `price_per_units` base units
+            # (toll: wei per segment); `price()` then prices through the profile.
             price_wei_per_kwh = profile.price_wei
         if price_wei_per_kwh <= 0:
             raise ValueError("price_wei_per_kwh must be positive")
@@ -152,6 +154,9 @@ class SignedVoucher:
         profile_id: str | None = None,
     ) -> None:
         self.profile_id = profile_id
+        self.service_extras: dict[str, Any] = {}
+        """v3.1: scheme-specific plaintext service fields (toll: segmentId). Empty for
+        ev_charging, so its wire format is unchanged."""
         self.voucher = voucher
         self.signature = signature
         self.device_address = device_address
@@ -193,6 +198,7 @@ class SignedVoucher:
                 # v2 names, kept for existing log readers.
                 "energyMwh": self.event.energy_mwh,
                 "cumulativeMwh": self.event.cumulative_mwh,
+                **self.service_extras,
             },
             "marks": {"t0_ns": self.event.t0_ns, "t1_ns": self.t1_ns},
         }
@@ -261,7 +267,13 @@ class DeviceAgent:
         Integer floor division: the rounding loss is under 1 wei and always in
         the payer's favour, and it can never push the cumulative total
         backwards, which the contract would reject.
+
+        v3.1: profiles that are not kWh meters price through the profile
+        (`cumulative_mwh` is then the profile's base unit, e.g. segments).
         """
+        p = self.config.profile
+        if p is not None and p.simulator.kind != "kwh_meter":
+            return p.amount(cumulative_mwh)
         return cumulative_mwh * self.config.price_wei_per_kwh // MWH_PER_KWH
 
     def resume_from(self, *, paid: int, nonce: int) -> None:
@@ -300,11 +312,16 @@ class DeviceAgent:
             )
 
         issued_at = int(time.time()) if now is None else now
+        ref = event.service_ref  # the v2 scheme (ev_charging), byte-for-byte as before
+        p = self.config.profile
+        if p is not None and p.service_ref_scheme != "session_cumulative_timestamp_v2":
+            ref = p.service_ref({"sessionId": event.session_id, "cumulativeUnits": event.cumulative_mwh,
+                                 "timestamp": event.timestamp, **p.service_extras(event.cumulative_mwh)})
         return Voucher(
             channel=self.config.channel,
             nonce=self.nonce + 1,
             cumulativeAmount=amount,
-            serviceRef=event.service_ref,
+            serviceRef=ref,
             deadline=issued_at + self.config.deadline_seconds,
         )
 
@@ -332,7 +349,7 @@ class DeviceAgent:
         self.nonce = voucher.nonce
         self.cumulative_amount = voucher.cumulativeAmount
 
-        return SignedVoucher(
+        signed = SignedVoucher(
             voucher=voucher,
             signature=signature,
             device_address=self.address,
@@ -343,6 +360,9 @@ class DeviceAgent:
             t1_mono_ns=t1_mono_ns,
             profile_id=self.config.profile_id,
         )
+        if self.config.profile is not None:
+            signed.service_extras = self.config.profile.service_extras(event.cumulative_mwh)
+        return signed
 
     def run_tick(self, event: SensorEvent) -> SignedVoucher:
         """The whole device-side leg: sign, then hand to the transport."""
@@ -351,7 +371,8 @@ class DeviceAgent:
         return signed
 
 
-def meter_for(config: AgentConfig, *, power_kw: float, tick_seconds: float, seed: int | None) -> KwhMeter:
+def meter_for(config: AgentConfig, *, power_kw: float | None, tick_seconds: float | None,
+              seed: int | None) -> KwhMeter:
     """The meter for a run (v3 F2-D/E).
 
     With a profile: the profile's simulator on the wall clock, so a no-gap run
@@ -359,10 +380,15 @@ def meter_for(config: AgentConfig, *, power_kw: float, tick_seconds: float, seed
     agree with the profile: the gateway's limit is derived from the profile, so a
     run metered differently would be rejected for reasons unrelated to the test.
     Without a profile: the v2 nominal meter.
+    v3.1: `None` means "the profile's own value" (the run scripts' default), so a toll
+    run needs no kW flags; for a segment_counter `power_kw` is the speed in km/h.
     """
     if config.profile is None:
-        return KwhMeter(power_kw=power_kw, tick_seconds=tick_seconds, seed=seed)
+        return KwhMeter(power_kw=50.0 if power_kw is None else power_kw,
+                        tick_seconds=2.0 if tick_seconds is None else tick_seconds, seed=seed)
     s = config.profile.simulator
+    power_kw = s.power_kw if power_kw is None else power_kw
+    tick_seconds = s.tick_seconds if tick_seconds is None else tick_seconds
     if (power_kw, tick_seconds) != (s.power_kw, s.tick_seconds):
         raise SystemExit(
             f"--power-kw {power_kw} / --tick-seconds {tick_seconds} disagree with profile "

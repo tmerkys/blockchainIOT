@@ -1,0 +1,123 @@
+{
+  "utc": "2026-12-02T00:07:44+00:00",
+  "chain": "base-sepolia",
+  "addresses": {
+    "funder": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324",
+    "gateway": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324"
+  },
+  "balance_wei": {
+    "funder": 11584030371378588,
+    "gateway": 11584030371378588
+  },
+  "gas_price_wei": 6000000,
+  "l1_fee_wei": {
+    "open": {
+      "getL1Fee": 1234622520036,
+      "getL1FeeUpperBound": 5125716166426
+    },
+    "settle": {
+      "getL1Fee": 1263093936961,
+      "getL1FeeUpperBound": 7564767549651
+    },
+    "close": {
+      "getL1Fee": 1263093936961,
+      "getL1FeeUpperBound": 7564767549651
+    }
+  },
+  "l2_gas_v3": {
+    "open": 178868,
+    "settle": 77909,
+    "close": 127515
+  },
+  "per_tx_estimate_wei": {
+    "open": 6735528166426,
+    "settle": 8265948549651,
+    "close": 8712402549651
+  },
+  "blocks": {
+    "P1": {
+      "opens": 4,
+      "settles": 120,
+      "closes": 4,
+      "deposits": {
+        "ev_charging_scaled": 5078390625000,
+        "toll_scaled": 3575000000001,
+        "sensor_data": 45000000000001,
+        "agent_compute": 247500000000001
+      },
+      "funder_fees_wei": 26942112665704,
+      "gateway_fees_wei": 1026763436156724,
+      "deposits_total_wei": 301153390625003,
+      "funder_ok": true,
+      "gateway_ok": true
+    },
+    "P2": {
+      "opens": 4,
+      "settles": 0,
+      "closes": 4,
+      "deposits": {
+        "ev_charging_scaled": 8463984375000,
+        "toll_scaled": 5958333333334,
+        "sensor_data": 75000000000001,
+        "agent_compute": 412500000000001
+      },
+      "funder_fees_wei": 26942112665704,
+      "gateway_fees_wei": 34849610198604,
+      "deposits_total_wei": 501922317708336,
+      "funder_ok": true,
+      "gateway_ok": true
+    },
+    "P3": {
+      "opens": 36,
+      "settles": 0,
+      "closes": 0,
+      "deposits": {
+        "toll_scaled x12": 85800000000012,
+        "sensor_data x12": 1080000000000012,
+        "agent_compute x12": 5940000000000012
+      },
+      "funder_fees_wei": 242479013991336,
+      "gateway_fees_wei": 0,
+      "deposits_total_wei": 7105800000000036,
+      "funder_ok": false,
+      "gateway_ok": true
+    },
+    "P4": {
+      "opens": 0,
+      "settles": 0,
+      "closes": 0,
+      "deposits": {},
+      "note": "read-only mainnet simulation",
+      "funder_fees_wei": 0,
+      "gateway_fees_wei": 0,
+      "deposits_total_wei": 0,
+      "funder_ok": true,
+      "gateway_ok": true
+    },
+    "P5": {
+      "opens": 0,
+      "settles": 0,
+      "closes": 0,
+      "deposits": {},
+      "note": "local, no chain",
+      "funder_fees_wei": 0,
+      "gateway_fees_wei": 0,
+      "deposits_total_wei": 0,
+      "funder_ok": true,
+      "gateway_ok": true
+    },
+    "P6": {
+      "opens": 1,
+      "settles": 30,
+      "closes": 1,
+      "deposits": {
+        "ev_charging_scaled": 5078390625000
+      },
+      "funder_fees_wei": 6735528166426,
+      "gateway_fees_wei": 256690859039181,
+      "deposits_total_wei": 5078390625000,
+      "funder_ok": true,
+      "gateway_ok": true
+    }
+  }
+}

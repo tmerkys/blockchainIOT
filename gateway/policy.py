@@ -49,6 +49,7 @@ AMOUNT_MISMATCH = "amount_mismatch"
 IMPLAUSIBLE_RATE = "implausible_rate"
 BUDGET_EXCEEDED = "budget_exceeded"
 STALE_NONCE = "stale_nonce"
+EXCEEDS_DEPOSIT = "exceeds_deposit"
 
 REQUIRED_FIELDS = ("sessionId", "cumulativeUnits", "timestamp")
 
@@ -100,7 +101,19 @@ class ServicePolicy:
         self._paid_of = paid_of
         self._channels: dict[str, _Channel] = {}
         self._primed: dict[str, tuple[int, float]] = {}
+        self._deposits: dict[str, int] = {}
         self._lock = threading.Lock()
+
+    def note_deposit(self, channel: str, deposit: int) -> None:
+        """v3.1: remember a channel's deposit (immutable after open()), recorded by every
+        `Relayer.channel_state` read, i.e. GET /channel and the first-sight `paid` RPC. No
+        RPC of its own, so no voucher waits on it (docs/ai_errors.md #16)."""
+        with self._lock:
+            self._deposits[to_checksum_address(channel)] = int(deposit)
+
+    def deposit(self, channel: str) -> int | None:
+        with self._lock:
+            return self._deposits.get(to_checksum_address(channel))
 
     def prime(self, channel: str, paid: int) -> None:
         """Remember a `paid` the gateway just read (GET /channel, which every device
@@ -168,6 +181,15 @@ class ServicePolicy:
 
             assert paid_first is not None
             priced = p.amount(units)
+
+            # --- 0. the deposit caps the channel (v3.1; contract: cumulativeAmount <= deposit) ---
+            # Checked here, before the merchant / edge server is asked, so a held voucher the
+            # contract could never pay is refused on the hold path too, not only at close().
+            # The deposit is known after any channel_state read (GET /channel or the
+            # first-sight paid RPC); unknown only where a test replaced `_paid_of`.
+            deposit = self._deposits.get(channel)
+            if deposit is not None and amount > deposit:
+                raise PolicyRejected(EXCEEDS_DEPOSIT, f"cumulativeAmount {amount} exceeds the deposit {deposit}")
 
             # --- 2. amount = baseline + price(units) ---------------------------
             if st is not None and session == st.session_id:

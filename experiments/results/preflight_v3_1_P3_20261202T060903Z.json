@@ -1,0 +1,57 @@
+{
+  "utc": "2026-12-02T06:09:06+00:00",
+  "chain": "base-sepolia",
+  "addresses": {
+    "funder": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324",
+    "gateway": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324"
+  },
+  "balance_wei": {
+    "funder": 10795434306157486,
+    "gateway": 10795434306157486
+  },
+  "gas_price_wei": 6000000,
+  "l1_fee_wei": {
+    "open": {
+      "getL1Fee": 1305847728898,
+      "getL1FeeUpperBound": 5421418049873
+    },
+    "settle": {
+      "getL1Fee": 1335961658076,
+      "getL1FeeUpperBound": 8001177982777
+    },
+    "close": {
+      "getL1Fee": 1335961658076,
+      "getL1FeeUpperBound": 8001177982777
+    }
+  },
+  "l2_gas_v3": {
+    "open": 178868,
+    "settle": 77909,
+    "close": 127515
+  },
+  "per_tx_estimate_wei": {
+    "open": 7031230049873,
+    "settle": 8702358982777,
+    "close": 9148812982777
+  },
+  "blocks": {
+    "P3": {
+      "opens": 45,
+      "settles": 0,
+      "closes": 0,
+      "deposits": {
+        "toll_scaled x18": 144000000000000,
+        "sensor_data_scaled x12": 24000000000000,
+        "agent_compute_scaled x15": 30000000000000
+      },
+      "note": "deposits stay locked (no close); hold path only",
+      "funder_fees_wei": 316405352244285,
+      "gateway_fees_wei": 0,
+      "deposits_total_wei": 198000000000000,
+      "funder_ok": true,
+      "gateway_ok": true
+    }
+  },
+  "price_divisor_sensor_agent": 1,
+  "same_payer": true
+}

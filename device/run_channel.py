@@ -119,8 +119,10 @@ def _orders(ratio: float) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M4: N ticks off-chain, one settlement.")
     parser.add_argument("--ticks", type=int, default=200, help="service ticks to accumulate")
-    parser.add_argument("--power-kw", type=float, default=50.0, help="nominal charger power")
-    parser.add_argument("--tick-seconds", type=float, default=2.0, help="metering interval")
+    parser.add_argument("--power-kw", type=float, default=None,
+                        help="nominal charger power (default: the service profile's)")
+    parser.add_argument("--tick-seconds", type=float, default=None,
+                        help="metering interval (default: the service profile's)")
     parser.add_argument("--seed", type=int, default=None, help="meter seed, for a repeatable run")
     parser.add_argument(
         "--realtime",
@@ -164,7 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     # --- v3 E3: one CSV row per voucher ----------------------------------------------
     e3_fields = ["tag", "kind", "nonce", "cumulativeUnits", "cumulativeAmount", "t0_wall", "signing_ms",
                  "rtt_ms", "merchant_ms", "merchant_tls", "tls", "receipt", "t_receipt_verify_ms",
-                 "receipt_sign_ms", "reject_code", "txHash", "gasUsed", "l1Fee", "profile", "channel"]
+                 "receipt_sign_ms", "reject_code", "txHash", "gasUsed", "l1Fee", "profile", "channel",
+                 "effectiveGasPrice"]  # v3.1 G4 P2: the close fee from the row
     e3_file = open(args.csv, "x", newline="", encoding="utf-8") if args.csv else None
     e3_writer = csv.DictWriter(e3_file, fieldnames=e3_fields) if e3_file else None
     if e3_writer:
@@ -183,6 +186,7 @@ def main(argv: list[str] | None = None) -> int:
             "receipt_sign_ms": payload.get("receiptSignMs"), "reject_code": payload.get("code"),
             "txHash": payload.get("txHash"), "gasUsed": payload.get("gasUsed"), "l1Fee": payload.get("l1Fee"),
             "profile": config.profile_id, "channel": config.channel,
+            "effectiveGasPrice": payload.get("effectiveGasPrice"),
         })
         e3_file.flush()
 
@@ -222,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     session = meter.start_session()
     print(f"  session          {session}")
     if args.realtime:
-        print(f"  pacing           realtime, ~{args.ticks * args.tick_seconds / 60:.1f} min")
+        print(f"  pacing           realtime, ~{args.ticks * meter.tick_seconds / 60:.1f} min")
 
     signing_ns: list[int] = []
     hold_rtt_ns: list[int] = []

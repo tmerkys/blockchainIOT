@@ -66,6 +66,26 @@ class MerchantClient:
         r.raise_for_status()
         return {"tls": self.tls, **(self.handshake or {})}
 
+    def offer(self, body: dict[str, Any]) -> tuple[dict[str, Any], float]:
+        """v3.1 G2 (seller-first): ask the sensor for its next signed offer. A refusal
+        (`unpaid_offer`, ...) comes back as PolicyRejected with the sensor's code."""
+        started = time.perf_counter()
+        try:
+            r = self.session.post(f"{self.url}/offer", json=body, timeout=self.timeout)
+        except requests.RequestException as exc:
+            log.error("sensor offer request failed (%s): %s", self.tls, type(exc).__name__)
+            raise MerchantUnavailable(f"sensor unreachable ({self.tls}): {type(exc).__name__}") from exc
+        ms = (time.perf_counter() - started) * 1000
+        try:
+            payload = r.json()
+        except ValueError:
+            payload = {}
+        if r.status_code == 422 and payload.get("code"):
+            raise PolicyRejected(payload["code"], f"sensor: {payload.get('reason', '')}")
+        if r.status_code != 200:
+            raise MerchantUnavailable(f"sensor answered HTTP {r.status_code}: {payload.get('code') or r.text[:120]}")
+        return payload, ms
+
     def countersign(self, voucher: Any, service: dict[str, Any] | None, profile: str | None,
                     t0: float | None) -> tuple[HexBytes, dict[str, Any], float]:
         body = {

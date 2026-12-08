@@ -114,6 +114,16 @@ class VoucherRequest(BaseModel):
         return v
 
 
+class OfferIn(BaseModel):
+    """v3.1 G2 (seller-first): the buyer asks for the sensor's next signed offer."""
+
+    channel: str
+    sessionId: str
+    nonce: int
+    baseline: int
+    profile: str
+
+
 def create_app(relayer: Relayer | None = None) -> FastAPI:
     """Build the app. Pass a `Relayer` to override the environment in tests."""
     @asynccontextmanager
@@ -239,6 +249,12 @@ def create_app(relayer: Relayer | None = None) -> FastAPI:
         # is why it stays a diagnostic rather than a correction.
         result.t6 = time.time()
         return result
+
+    @app.post("/offer")
+    async def post_offer(req: OfferIn, request: Request) -> dict[str, Any]:
+        """v3.1 G2: relay the request to the sensor (existing mTLS link) and its offer back."""
+        relayer: Relayer = request.app.state.relayer
+        return relayer.offer(req.model_dump(), t2=getattr(request.state, "t2", None))
 
     @app.get("/channel/{channel}")
     async def channel(channel: str, request: Request) -> dict[str, Any]:

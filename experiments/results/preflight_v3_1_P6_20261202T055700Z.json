@@ -1,0 +1,54 @@
+{
+  "utc": "2026-12-02T05:57:03+00:00",
+  "chain": "base-sepolia",
+  "addresses": {
+    "funder": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324",
+    "gateway": "0xc2084f9f57a0A8470b17054cC96FC0903c84B324"
+  },
+  "balance_wei": {
+    "funder": 10975335030897575,
+    "gateway": 10975335030897575
+  },
+  "gas_price_wei": 6000000,
+  "l1_fee_wei": {
+    "open": {
+      "getL1Fee": 1262634151415,
+      "getL1FeeUpperBound": 5242010555583
+    },
+    "settle": {
+      "getL1Fee": 1291751539738,
+      "getL1FeeUpperBound": 7736400155268
+    },
+    "close": {
+      "getL1Fee": 1291751539738,
+      "getL1FeeUpperBound": 7736400155268
+    }
+  },
+  "l2_gas_v3": {
+    "open": 178868,
+    "settle": 77909,
+    "close": 127515
+  },
+  "per_tx_estimate_wei": {
+    "open": 6851822555583,
+    "settle": 8437581155268,
+    "close": 8884035155268
+  },
+  "blocks": {
+    "P6": {
+      "opens": 1,
+      "settles": 30,
+      "closes": 1,
+      "deposits": {
+        "ev_charging_scaled": 5078390625000
+      },
+      "funder_fees_wei": 6851822555583,
+      "gateway_fees_wei": 262011469813308,
+      "deposits_total_wei": 5078390625000,
+      "funder_ok": true,
+      "gateway_ok": true
+    }
+  },
+  "price_divisor_sensor_agent": 1,
+  "same_payer": true
+}

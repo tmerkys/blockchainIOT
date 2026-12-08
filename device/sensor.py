@@ -183,8 +183,18 @@ class KwhMeter:
 
     @classmethod
     def from_profile(cls, profile, *, seed: int | None = None, clock: str = "wall") -> "KwhMeter":
-        """The meter a service profile describes (`config/service_profiles.json`)."""
+        """The meter a service profile describes (`config/service_profiles.json`).
+
+        v3.1: a `segment_counter` profile (toll) gets a `SegmentCounter` instead: an
+        odometer whose tick fires when the vehicle crosses a segment boundary. So does a
+        `request_counter` (agent_compute, G3): a tick is one more request served, at the
+        profile's request rate, counted exactly (no noise)."""
         s = profile.simulator
+        if s.kind in ("segment_counter", "request_counter"):
+            if clock != "wall":
+                raise ValueError("a segment counter runs on the wall clock")
+            return SegmentCounter(charger=profile.charger(), tick_seconds=s.tick_seconds,
+                                  meter_noise=s.meter_noise, seed=seed)
         if s.kind != "kwh_meter":
             raise ValueError(f"profile {profile.id} simulates {s.kind!r}, not a kWh meter")
         if clock == "wall":
@@ -290,3 +300,89 @@ class KwhMeter:
     def cumulative_kwh(self) -> float:
         """Display only — never hash or price this."""
         return self.cumulative_mwh / MWH_PER_KWH
+
+
+class SegmentCounter:
+    """Toll on-board unit (v3.1 G1): a simulated odometer, ticking at segment boundaries.
+
+    The vehicle's true speed is the shared road model (`shared/charger.py`: `power_kw` is
+    the speed in km/h, a unit is one segment), the same model the toll operator counts
+    with. This counter integrates it on its own wall clock from the session start, applies
+    its own fixed gain error (±meter_noise, like every meter), and reports
+    floor(distance / segment length) as the cumulative count. A tick fires when that count
+    goes up: `tick()` waits (`sleep_fn`) until the next boundary if none was crossed yet.
+
+    Unlike the fixed-interval kWh meter there is no "at least 1 unit per tick" floor, so
+    an honest count never runs ahead of the odometer: it is exactly floor(odometer) and
+    lags it by < 1 segment, whatever the speed (author's review of G1; the fixed 4 s tick
+    over-billed ~2 % below 90 km/h).
+    """
+
+    def __init__(self, *, charger, tick_seconds: float, meter_noise: float = 0.0, seed: int | None = None,
+                 time_fn=time.time, sleep_fn=time.sleep) -> None:
+        self.charger = charger
+        self.power_kw = charger.power_kw  # nominal speed (km/h); meter_for compares it with the profile
+        self.tick_seconds = tick_seconds  # one segment at the nominal speed: pacing and display only
+        self.meter_noise = meter_noise
+        self.time_fn = time_fn
+        self.sleep_fn = sleep_fn
+        self._rng = random.Random(seed)
+        self.session_id: str | None = None
+        self.cumulative_mwh = 0  # cumulative SEGMENTS (name shared with KwhMeter for the agent)
+        self.sequence = 0
+        self.gain = 0.0
+        self._t_last = 0.0
+        self._raw = 0.0  # true segments since the session start, up to _t_last (before gain)
+
+    def start_session(self, session_id: str | None = None) -> str:
+        """The vehicle enters the tolled road now: the odometer starts at zero."""
+        self.session_id = session_id or uuid.uuid4().hex
+        self.cumulative_mwh = 0
+        self.sequence = 0
+        self._t_last = self.time_fn()
+        self._raw = 0.0
+        self.gain = self._rng.uniform(-self.meter_noise, self.meter_noise) if self.meter_noise else 0.0
+        return self.session_id
+
+    def odometer(self, t: float) -> float:
+        """Segments this counter has measured by time t (its gain applied)."""
+        if t > self._t_last:
+            self._raw += self.charger.energy_units(self._t_last, t)
+            self._t_last = t
+        return self._raw * (1.0 + self.gain)
+
+    def tick(self, *, elapsed_seconds: float | None = None) -> SensorEvent:
+        if elapsed_seconds is not None:
+            raise ValueError("a segment counter ticks at segment boundaries, not after a given time")
+        if self.session_id is None:
+            self.start_session()
+        now = self.time_fn()
+        count = math.floor(self.odometer(now))
+        if count <= self.cumulative_mwh:
+            # Wait for the vehicle to cross the next boundary.
+            raw_needed = (self.cumulative_mwh + 1) / (1.0 + self.gain) - self._raw
+            t_cross = self.charger.time_for_units(self._t_last, raw_needed)
+            if t_cross > now:
+                self.sleep_fn(t_cross - now)
+            now = max(self.time_fn(), t_cross)
+            # At or after the crossing by construction; max() only absorbs float rounding.
+            count = max(math.floor(self.odometer(now)), self.cumulative_mwh + 1)
+        delta = count - self.cumulative_mwh
+        self.cumulative_mwh = count
+        self.sequence += 1
+        return SensorEvent(
+            session_id=self.session_id,
+            sequence=self.sequence,
+            energy_mwh=delta,
+            cumulative_mwh=count,
+            timestamp=int(now),
+            t0_ns=int(now * 1e9),
+            t0_mono_ns=time.monotonic_ns(),
+        )
+
+    def stream(self, ticks: int | None = None, *, realtime: bool = False) -> Iterator[SensorEvent]:
+        """Yield one event per boundary crossing (`tick()` itself waits for it)."""
+        emitted = 0
+        while ticks is None or emitted < ticks:
+            yield self.tick()
+            emitted += 1

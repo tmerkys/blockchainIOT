@@ -1,0 +1,125 @@
+{
+  "block": "P1",
+  "utc": "2026-12-02T05:44:06+00:00",
+  "mode": "live",
+  "code": {
+    "ok": true,
+    "value": {
+      "commit": "dcac498-dirty",
+      "piCommit": "dcac498",
+      "codeSha": "c9a707b97a417d19",
+      "piCodeSha": "c9a707b97a417d19"
+    }
+  },
+  "governor": {
+    "ok": true,
+    "value": "performance"
+  },
+  "wifi_powersave": {
+    "ok": true,
+    "value": "disable"
+  },
+  "tc_qdisc": {
+    "ok": true,
+    "value": "qdisc fq_codel 0: root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64"
+  },
+  "route_wlan0": {
+    "ok": true,
+    "value": "192.168.32.54 dev wlan0 src 192.168.32.65 uid 1000 "
+  },
+  "chrony_pi": {
+    "ok": true,
+    "value": "Reference ID    : A29FC87B (time.cloudflare.com); System time     : 0.000116140 seconds fast of NTP time"
+  },
+  "clock_probe_pi_minus_pc_ms": {
+    "ok": true,
+    "value": {
+      "utc": "2026-12-02T05:44:11+00:00",
+      "samples": 30,
+      "min_rtt_ms": 1.462,
+      "pi_minus_pc_ms_at_min_rtt": -49.425,
+      "pi_minus_pc_ms_median": -44.669,
+      "rtt_ms_median": 14.747
+    }
+  },
+  "merchant_units": {
+    "ok": true,
+    "value": {
+      "magis-merchant": "active",
+      "magis-merchant@toll": "active",
+      "magis-merchant@sensor": "active",
+      "magis-merchant@agent": "active"
+    }
+  },
+  "merchants_health": {
+    "ok": true,
+    "value": {
+      "ev": {
+        "profile": "ev_charging_scaled",
+        "merchant": "0xc154F645c9f7308C5D5533Da97c97e615BA99C04",
+        "sensorFault": false,
+        "rateSwitch": false,
+        "location": "pi_separate_process"
+      },
+      "toll": {
+        "profile": "toll_scaled",
+        "merchant": "0x6dF4cA8d7726dA4B703690A170Ad284575b17346",
+        "sensorFault": false,
+        "rateSwitch": false,
+        "location": "pi_separate_process"
+      },
+      "sensor": {
+        "profile": "sensor_data_scaled",
+        "merchant": "0x83C4BA1b00a75f54A0Eb7E88Deb724F6E5381c8F",
+        "sensorFault": false,
+        "rateSwitch": false,
+        "location": "pi_separate_process"
+      },
+      "agent": {
+        "profile": "agent_compute_scaled",
+        "merchant": "0xE3454fe005C7D8bE3D6EA241Ec7f7156374b5424",
+        "sensorFault": false,
+        "rateSwitch": false,
+        "location": "pi_separate_process"
+      }
+    }
+  },
+  "gateways": {
+    "ok": true,
+    "value": {
+      "ev": {
+        "status": "ok",
+        "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+        "submit": true,
+        "merchantLink": "mtls",
+        "rpcHost": "base-sepolia-rpc.publicnode.com"
+      },
+      "toll": {
+        "status": "ok",
+        "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+        "submit": true,
+        "merchantLink": "mtls",
+        "rpcHost": "base-sepolia-rpc.publicnode.com"
+      },
+      "sensor": {
+        "status": "ok",
+        "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+        "submit": true,
+        "merchantLink": "mtls",
+        "rpcHost": "base-sepolia-rpc.publicnode.com"
+      },
+      "agent": {
+        "status": "ok",
+        "contract": "0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8",
+        "submit": true,
+        "merchantLink": "mtls",
+        "rpcHost": "base-sepolia-rpc.publicnode.com"
+      }
+    }
+  },
+  "rule11_cost": {
+    "ok": true,
+    "value": "preflight_v3_1_P1_20261202T054415Z.json"
+  },
+  "ok": true
+}

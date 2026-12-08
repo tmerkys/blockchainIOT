@@ -54,3 +54,23 @@ class ChargerModel:
                 total_kws += self.power_kw * (1.0 + self.jitter * self._u(b)) * (hi - lo)
             b += 1
         return total_kws / SECONDS_PER_HOUR * self.units_per_kwh
+
+    def time_for_units(self, t_a: float, units: float) -> float:
+        """Earliest t >= t_a with energy_units(t_a, t) >= units (v3.1 G1: when a simulated
+        odometer crosses the next segment boundary). Walks the buckets forward."""
+        if units <= 0:
+            return t_a
+        bs = self.bucket_s
+        per_s = self.units_per_kwh / SECONDS_PER_HOUR
+        need = units
+        b = math.floor(t_a / bs)
+        while True:
+            lo = max(t_a, b * bs)
+            hi = (b + 1) * bs
+            rate = self.power_kw * (1.0 + self.jitter * self._u(b)) * per_s  # units per second
+            if hi > lo:
+                got = rate * (hi - lo)
+                if got >= need:
+                    return lo + need / rate
+                need -= got
+            b += 1

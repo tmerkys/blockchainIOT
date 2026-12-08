@@ -1634,3 +1634,65 @@ cumulative check bounds the total accepted over-claim at its channel-level allow
   allowed 27,220–28,131. Each accepted 300 ms session leaves ≈ 4.5 Wh of shortfall in the channel total (#15
   design), while these 3-voucher sessions grow the 1.1 % allowance by only ≈ 0.3 Wh each; once refused, the
   shortfall stays (the refused voucher is not committed) and the allowance creeps up ≈ 0.3 Wh per session.
+
+## v3.1 G4 experiment day (Base Sepolia, 2026-12-02) — P4, P5, ai40 check, then live P1 → P6 → closes → P2 → P3
+Plan and decisions: `docs/experiment-day-v3_1.md`, `docs/decisions.md` ("v3.1 G4", D1–D4). Branch `v3.1-profiles`.
+
+- **Code (every live row):** PC `dcac498` + uncommitted working tree (rows say `dcac498-dirty`), Pi `dcac498` +
+  the same uncommitted files synced by `experiments/p1_stack.py sync-pi`; code hash over `device/ shared/ config/
+  merchant/` **`c9a707b97a417d19` on both machines** (checked in every pre-flight). Pi merchant services:
+  `/opt/magis-merchant/app` updated by the author's re-run of `deploy/setup_v3_1_merchants.sh` after the #46 fix
+  (four env files kept, same four addresses, five services active).
+- **Conditions (every pre-flight, `experiments/results/g4_check_P{1,6,2,3}_*.json`, all PASS):** Pi governor
+  `performance`, WiFi power saving `disable`, `wlan0` qdisc `fq_codel` (no netem), route to the PC via `wlan0`,
+  chrony on the Pi synchronised to time.cloudflare.com (≤ 0.12 ms). Clock probe Pi − PC at min RTT: **−49.4 ms
+  (P1), −52.0 (P6), −50.5 (P2), −42.1 (P3)**. The PC clock was re-synced since the dry run (+370 ms then); latency_ms
+  is Pi-monotonic and the decomposition uses each row's `clock_offset_ms`.
+- **Stack:** gateways on the PC :8020–:8024 (ev, toll, sensor, agent, sensorfault), TLS device → gateway, mTLS
+  gateway → Pi merchant (`merchant_location = pi_separate_process`), receipts on, one RPC node
+  (base-sepolia-rpc.publicnode.com), contract `0xA389…6ad8`. P3 only: PC-side "attestor agrees" instances
+  (`experiments/rate_attestors.py`, toll :8111 `0x227c…F03b`, agent :8131 `0x81de…271c`, throwaway keys deleted
+  after P3, plain HTTP on 127.0.0.1, `merchant_location = pc_rate_attestor`) behind gateways :8025/:8026.
+- **Offline first (no Pi, no testnet ETH):** P4 mainnet cost simulation at the 2026-10-14 reference blocks
+  (`experiments/p4_costs.py`; `experiments/analysis/v3_1_p4*.{csv,json}`; validation rule passed), P5 gateway work
+  N = 1000 in one run (`experiments/p5_throughput.py`; `v3_1_p5*.{csv,json}`), ai_errors #40 deposit check
+  (`v3_1_ai40_check.json`: 305 vouchers/trials, 0 above deposit).
+
+| block | UTC | seed | what | result | files |
+|---|---|---|---|---|---|
+| P1 | 05:44:26 opens, 05:44:42–05:56:40 | 2026120201 | 4 profiles × 10 rounds × 3 settles, seeded order | **120/120 settled, 0 refused** | `v31_P1_20261202T054434Z.csv` |
+| P6 | 05:57:19–05:57:51 | 2026120206 | ev_charging_scaled, 30 payments, no pauses | **30/30 settled** | `v31_P6_20261202T055711Z.csv` |
+| closes | 05:58:07–05:59:01 | – | close P1 (4) and P6 (1) | 5/5 closed | `v31_close_P1_…T055757Z.csv`, `v31_close_P6_…T055851Z.csv` |
+| P2 | 05:59:38–06:08:25 | 2026120202 | 4 profiles × 50 held ticks + `close()` | **200 held, 0 refused, 4 closed** | `v31_P2_20261202T055928Z.csv` |
+| P3 | 06:10:11–06:52:36 | 2026120203 | 15 cases × 3, fresh channel each, hold path | **45/45 refused, 0 honest refused**; 44/45 at the expected layer (#47) | `v31_P3_20261202T061011Z.csv`, `v31_P3_vouchers_…jsonl` |
+
+- **Channels** (`experiments/results/v3_1_channels.json`: addresses, open txs, fees): P1 4, P6 1, P2 4, P3 45.
+- **On-chain checks (independent RPC, base-sepolia.g.alchemy.com, read-only):** P1 120/120 and P6 30/30 settles,
+  all 9 closes (P1, P6, P2) confirmed (`v31_verify_onchain_20261202T065458Z.txt`); P3 45/45 channels `paid = 0`,
+  `nonce = 0`, open, 1.98e14 wei locked (`v31_P3_verify_20261202T065334Z.json`, D4).
+- **Spend (one account = funder = gateway):** 11,584,030,371,378,588 wei before P1
+  (`preflight_v3_1_P1_20261202T054415Z.json`) → 10,437,033,333,940,721 after (`preflight_v3_1_after_g4_20261202T065600Z.json`):
+  **1,146,997,037,437,867 wei (0.001147 ETH, 9.9 %)** = fees 939,269,309,437,867 (P1 opens 16.6e12 + settles
+  580.5e12 + closes 17.1e12; P6 3.7e12 + 125.0e12 + 4.2e12; P2 opens 13.7e12 + closes 18.0e12; P3 opens 160.4e12)
+  + paid to the merchants' payout 9,727,728,000,000 + P3 deposits locked 198,000,000,000,000. Reconciles to 0 wei.
+  Pre-flight per block: `preflight_v3_1_{P1,P6,P2,P3}_*.json`, all within the 50 % rule.
+- **STOP rules:** none triggered (no block with > 2 honest refusals; no honest trial failed; no results-v1/v2/v3
+  file modified). One P3 trial off the predicted layer, explained (ai_errors #47), not a contradiction.
+- **Analysis (G5):** `experiments/analyze_v3_1.py` → `experiments/analysis/v3_1_p1_{latency,components,gas,welch}.csv`,
+  `v3_1_p1_latency.png`, `v3_1_p2.csv`, `v3_1_p3.csv`, `v3_1_p6.csv`, `v3_1_g5.json`. Report: `docs/report_v3_1.md`.
+
+## v3.1 follow-up checks (2026-12-02, after the experiment day; read-only, nothing live)
+Asked by the author before reviewing `docs/report_v3_1.md`.
+- **Denim / `t4`:** Base Sepolia activated Denim on 2026-10-21 18:00 UTC (https://docs.base.org/upgrades/denim/200ms-blocks:
+  canonical 200 ms blocks, Flashblocks retired, header timestamps still whole seconds). `experiments/denim_t4_check.py`
+  (files only) → `experiments/analysis/v3_1_denim_t4_check.csv`: v2 `cc_*` files (2026-10-15/16, before Denim) block
+  period 2.0 s, receipt ahead of the node's head in 100 % of rows, `t5 − t4` 1,094–1,310 ms; v3 E2 and v3.1 P1/P6 (after)
+  0.20 s, head already at the receipt's block in 100 %, `t5 − t4` 68–75 ms. Base finality was measured only before Denim
+  (v2-1). `docs/ai_errors.md` #48 extended.
+- **P4 baseline:** `experiments/p4_baseline_compare.py` (temporary Foundry project; five builds checked byte-identical to the
+  repo / results-v2 builds; `eth_simulateV1` at Ethereum 26,192,178 via eth.drpc.org and Base 52,604,441 via
+  mainnet.base.org; local anvil `--steps-tracing`) → `experiments/analysis/v3_1_p4_baseline_compare.json`,
+  `v3_1_p4_baseline_compare_gas.csv`. Later-settle overhead, Ethereum: v2 as reported +14,301 (+22.7 %), v2 like for like
+  +14,245 (+22.6 %), v3 like for like +16,247 (+26.4 %). Cause: v3 `payout` shares slot 7 with `closed` (warm read) while
+  v2's receiver `merchant` had its own slot (cold read in the baseline); SLOAD cold 7/6 (v2 3-of-3/baseline) vs 7/5 (v3).
+  `docs/ai_errors.md` #49.

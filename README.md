@@ -14,7 +14,12 @@ cannot move funds on its own signature.
   [`docs/report_v3.md`](docs/report_v3.md), spec [`docs/prototype_v3_spec.md`](docs/prototype_v3_spec.md)).
   Raw data in `experiments/results/`, statistics and figures in `experiments/analysis/`. Older
   results are reproduced from their tags; the code has no legacy modes.
-- **Replication guide (v3):** [`docs/replication.md`](docs/replication.md).
+- **v3.1 (service profiles `toll`, `sensor_data`, `agent_compute`; experiment day P1–P6, 2026-12-02):**
+  report [`docs/report_v3_1.md`](docs/report_v3_1.md) (Lithuanian), spec
+  [`docs/prototype_v3_1_spec.md`](docs/prototype_v3_1_spec.md), plan
+  [`docs/experiment-day-v3_1.md`](docs/experiment-day-v3_1.md). Data `experiments/results/v31_*`,
+  analysis `experiments/analysis/v3_1_*`. Tag `results-v3.1` not created yet (author).
+- **Replication guide (v3, v3.1):** [`docs/replication.md`](docs/replication.md).
 
 Testnets only. No mainnet keys, funds or transactions; the mainnet cost table uses read-only RPC.
 
@@ -27,9 +32,9 @@ Testnets only. No mainnet keys, funds or transactions; the mainnet cost table us
 | `device/` | runs on the Pi: key generation, agent, simulated kWh meter, HTTP transport, `run_batch.py` (experiment leg) |
 | `gateway/` | FastAPI gateway: verify, policy (service profile, token bucket), ask the merchant, co-sign, submit, signed receipt |
 | `merchant/` | v3 merchant service (own process and Linux user on the Pi, own meter, mTLS); deployment in `docs/merchant-deploy.md` |
-| `config/service_profiles.json` | service profiles (`ev_charging`, `ev_charging_scaled`) |
+| `config/service_profiles.json` | service profiles: `ev_charging`, `toll`, `sensor_data` (seller-first), `agent_compute`, and their `*_scaled` testnet variants |
 | `scripts/` | `setup_contracts_lib.sh` (pinned Solidity libs), `verify_build.py`, `m2_setup.py`, `gateway_serve.py`, `make_certs.sh`, `verify_onchain.py`, `clock_probe.py`, H2 live attack |
-| `experiments/` | v1/v2: `runner.py`, `analyze.py`, `costs.py`, `throughput.py`; v3: `e2_stack.py`, `e2_run.py`, `e4_sweep.py`, `e4_live_fresh.py`, `analyze_v3.py` |
+| `experiments/` | v1/v2: `runner.py`, `analyze.py`, `costs.py`, `throughput.py`; v3: `e2_stack.py`, `e2_run.py`, `e4_sweep.py`, `e4_live_fresh.py`, `analyze_v3.py`; v3.1: `p1_stack.py`, `runner_v3_1.py` (P1/P2/P6), `p3_violations.py`, `rate_attestors.py`, `p4_costs.py`, `p5_throughput.py`, `preflight_v3_1.py`, `analyze_v3_1.py` |
 
 ## Reproduce
 
@@ -76,5 +81,5 @@ experiments E1–E5 are in [`docs/replication.md`](docs/replication.md).
 ## Not included
 
 Bluetooth transport (no adapter), energy in joules (no power meter; CPU time is reported as a proxy),
-the regulatory analysis (H3), which is in the thesis text, and v3 spec F6 (`toll`, `sensor_data`,
-`agent_compute` profiles) with its experiments E6/E7.
+the regulatory analysis (H3), which is in the thesis text, and v3 E7 (merchant on a separate device).
+The v3 F6 profiles (`toll`, `sensor_data`, `agent_compute`) were added in v3.1.
