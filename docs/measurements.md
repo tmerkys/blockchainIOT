@@ -1696,3 +1696,23 @@ Asked by the author before reviewing `docs/report_v3_1.md`.
   +14,245 (+22.6 %), v3 like for like +16,247 (+26.4 %). Cause: v3 `payout` shares slot 7 with `closed` (warm read) while
   v2's receiver `merchant` had its own slot (cold read in the baseline); SLOAD cold 7/6 (v2 3-of-3/baseline) vs 7/5 (v3).
   `docs/ai_errors.md` #49.
+
+## Invariant tests and mutation check (2026-12-08, local only, no chain)
+Branch `foundry_tests`; commit `80ed26e` + uncommitted invariant-suite files (author commits; the commit that
+adds them is the one to cite). forge 1.8.1 (`982849d`), solc 0.8.36, AMD Ryzen 5 5500, Windows. Contract
+unchanged (`git diff results-v3 -- contracts/src` empty). Description: `docs/invariants.md`.
+- **Paper campaign**, 21:13 UTC: `python scripts/invariant_run.py --profile paper --out
+  experiments/results/invariant_paper_2026-12-08.txt`: 2,000 runs × depth 200, seed `0x5eed2026`, 400,000 calls,
+  0 reverts, I1–I6 no violation, coverage check PASS, 1,434 s.
+- **Mutation check**, ~20:00–21:10 UTC (final of three runs; the first two led to handler fixes #51, #52, #54):
+  `python scripts/mutation_check.py --matrix --out experiments/results/mutation_2026-12-08.md`: fast profile,
+  seed `0x5eed2026`; 9/9 mutants detected; isolated matrix in the file; raw logs `mutation_2026-12-08_logs/`.
+- **Suites**: `forge test` 76/76; `pytest -q` 409 passed, 1 skipped
+  (`experiments/results/invariant_suite_summary_2026-12-08.txt`).
+- **Reproducibility**: the seeded campaign is not bit-for-bit reproducible with forge's default fuzz dictionary
+  (`docs/ai_errors.md` #55); byte-identical with `dictionary_weight = 0`.
+- **paper-repro A and B** (2026-12-08, 21:58 and 22:21 UTC): `python scripts/invariant_run.py --profile
+  paper-repro --out …_{a,b}.txt --keep-stats …_{a,b}_stats.jsonl`: each 400,000 calls, 0 reverts, I1–I6 no violation,
+  coverage PASS, 1,393 s / 1,391 s; stats byte-identical (sha256 `df10b5fd…1699e26`).
+- **Mutation check, dictionary off** (22:44 UTC): `python scripts/mutation_check.py --no-dictionary --out
+  experiments/results/mutation_nodict_2026-12-08.md`: 9/9 detected.

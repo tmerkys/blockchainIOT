@@ -3,6 +3,42 @@ src = "src"
 out = "out"
 libs = ["lib"]
 # Payout.t.sol reads the compiled ABI to prove no payout setter exists.
-fs_permissions = [{ access = "read", path = "./out" }]
+# The invariant suite appends per-run statistics to cache/invariant (gitignored),
+# read afterwards by scripts/invariant_coverage_check.py.
+fs_permissions = [{ access = "read", path = "./out" }, { access = "read-write", path = "./cache/invariant" }]
+
+# Invariant (stateful fuzz) suite, test/invariant/. Fast default profile.
+# fail_on_revert: the handler catches every contract revert itself, so a revert
+# reaching the fuzzer is a handler bug and must fail the campaign.
+[invariant]
+runs = 256
+depth = 50
+fail_on_revert = true
+show_metrics = true
+
+# Paper profile: the numbers reported in the paper/thesis. Fixed fuzz seed (the
+# invariant campaign draws from it). Not bit-for-bit reproducible with the default
+# fuzz dictionary in forge 1.8.1: see docs/invariants.md, "Reproducibility".
+[profile.paper.invariant]
+runs = 2000
+depth = 200
+fail_on_revert = true
+show_metrics = true
+
+[profile.paper.fuzz]
+seed = "0x5eed2026"
+
+# Reproducibility companion to `paper`: identical except that the fuzz dictionary is
+# off (inputs come only from the seeded random generator), which makes two runs with
+# the same seed byte-identical in forge 1.8.1. Same handler, same invariants.
+[profile.paper-repro.invariant]
+runs = 2000
+depth = 200
+fail_on_revert = true
+show_metrics = true
+dictionary_weight = 0
+
+[profile.paper-repro.fuzz]
+seed = "0x5eed2026"
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options

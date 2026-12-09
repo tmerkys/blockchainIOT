@@ -145,3 +145,20 @@ trial against every layer, including the device's whole-second timestamps; resta
 a block (its channel state is in memory); re-check the chain's block period before predicting throughput
 (Base Sepolia: 2.0 s until the Denim upgrade on 2026-10-21 18:00 UTC, 0.20 s after it; `t4` was a Flashblocks
 pre-confirmation before Denim and a canonical-block receipt after it, and finality was measured only before it).
+
+## 8. Invariant tests and mutation check (2026-12-08)
+Branch `foundry_tests`; description, properties I1–I6 and limits in `docs/invariants.md`. Local only (no
+chain, no keys). From the repository root, with `contracts/lib` installed (§1):
+```bash
+python scripts/invariant_run.py                    # fast: default profile, 256 runs x depth 50, random seed (~40 s)
+python scripts/invariant_run.py --profile paper --out experiments/results/invariant_paper_<YYYY-MM-DD>.txt
+                                                   # paper: 2,000 runs x depth 200, fuzz seed 0x5eed2026
+python scripts/invariant_run.py --profile paper-repro --out experiments/results/invariant_paper_repro_<YYYY-MM-DD>_a.txt     --keep-stats experiments/results/invariant_paper_repro_<YYYY-MM-DD>_a_stats.jsonl
+                                                   # as paper, fuzz dictionary off: byte-identical between runs
+python scripts/mutation_check.py --matrix --out experiments/results/mutation_<YYYY-MM-DD>.md
+                                                   # M1–M9 on a temporary copy; contracts/src is never written
+```
+`invariant_run.py` wraps `FOUNDRY_PROFILE=<profile> forge test --match-path 'test/invariant/*' -vv` and
+then `scripts/invariant_coverage_check.py`, which fails if successful open/settle/close or any attack mode
+falls below its floor; it exits 0 only if both pass. Plain `forge test` also runs the invariant suite
+(fast profile) next to the 75 unit tests: 76 tests in total.

@@ -1,0 +1,12 @@
+# Full test suites after adding the invariant suite (branch foundry_tests, uncommitted working tree on 80ed26e)
+date: 2026-12-08
+forge 1.8.1 (982849d), solc 0.8.36; Python 3.11
+
+$ (cd contracts && forge test)            # default profile: invariant suite 256 runs x depth 50
+Ran 8 test suites: 76 tests passed, 0 failed, 0 skipped (76 total tests)
+  = the 75 existing unit tests (7 suites, unchanged) + 1 invariant test (PaymentChannelInvariantTest: I1-I6)
+
+$ python -m pytest -q
+409 passed, 1 skipped, 29 warnings in 139.81s   (unchanged from v3.1: 409 passed, 1 skipped)
+
+$ git diff results-v3 HEAD -- contracts/src     # empty; contracts/src also not modified in the working tree

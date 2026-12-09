@@ -1,0 +1,45 @@
+$ forge test --match-path test/invariant/* --fuzz-seed 0x5eed2026 --match-test invariant_I1_conservation
+
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 92.16ms
+Compiler run successful!
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I1: channel paid beyond its deposit: 10000000000000007215 > 10000000000000000000]
+	[Sequence] (original: 35, shrunk: 1)
+		sender=0xbC12B0152C51b4792e624c0EC33299CCc43B0e6C addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[0, 7215, 0, 0, 0]
+ invariant_I1_conservation() (runs: 2, calls: 85, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 14    | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 18    | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 17    | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 17    | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 11    | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 8     | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: FAILED. 0 passed; 1 failed; 0 skipped; finished in 366.12ms (361.45ms CPU time)
+
+Ran 1 test suite in 368.20ms (366.12ms CPU time): 0 tests passed, 1 failed, 0 skipped (1 total tests)
+
+Failing tests:
+Encountered 1 failing test in test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[FAIL: I1: channel paid beyond its deposit: 10000000000000007215 > 10000000000000000000]
+	[Sequence] (original: 35, shrunk: 1)
+		sender=0xbC12B0152C51b4792e624c0EC33299CCc43B0e6C addr=[test/invariant/ChannelHandler.sol:ChannelHandler]0xF62849F9A0B5Bf2913b396098F7c7019b51A820a calldata=settle(uint256,uint256,uint256,uint256,uint256) args=[0, 7215, 0, 0, 0]
+ invariant_I1_conservation() (runs: 2, calls: 85, reverts: 0)
+
+Encountered a total of 1 failing tests, 0 tests succeeded
+
+Tip: Run `forge test --rerun` to retry only the 1 failed test
+
+Fuzz seed: 0x5eed2026 (use `--fuzz-seed` to reproduce)
+{"timestamp":1796764082,"event":"failure","invariant":"invariant_I1_conservation","target":"test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest","reason":"I1: channel paid beyond its deposit: 10000000000000007215 > 10000000000000000000"}

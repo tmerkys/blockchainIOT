@@ -1,0 +1,116 @@
+# Invariant campaign: PaymentChannel (contracts/test/invariant)
+date_utc: 2026-12-08T21:13:20Z
+commit: 80ed26e3bd4206f5f3d43d4e113abfa951a0c6ba (working tree has uncommitted changes)
+forge: forge Version: 1.8.1 | Commit SHA: 982849d3140c01fd3b72905759581a132df7aa98 | Build Timestamp: 2026-08-28T17:48:03.905115800Z (1787939283) | Build Profile: dist
+profile: paper
+seed: 0x5eed2026
+runs: 2000
+depth: 200
+os: Windows 10 (10.0.26300)
+cpu: AMD Ryzen 5 5500
+wall_time_s: 1438.5
+forge_exit: 0
+command: FOUNDRY_PROFILE=paper forge test --match-path 'test/invariant/*' -vv
+
+## forge output
+Compiling 1 files with Solc 0.8.36
+Solc 0.8.36 finished in 1.18s
+Compiler run successful!
+
+Ran 1 test for test/invariant/PaymentChannel.invariant.t.sol:PaymentChannelInvariantTest
+[PASS]
+PaymentChannelInvariantTest invariants:
+[PASS] invariant_I1_conservation
+[PASS] invariant_I2_onlyPayoutAndFunder
+[PASS] invariant_I3_noUnauthorisedSuccess
+[PASS] invariant_I4_monotonic
+[PASS] invariant_I5_closedImmutable
+[PASS] invariant_I6_solvency
+[PASS] invariant_callSummary
+ PaymentChannelInvariantTest invariants (runs: 2000, calls: 400000, reverts: 0)
+
+â•­----------------+-------------+-------+---------+----------â•®
+| Contract       | Selector    | Calls | Reverts | Discards |
++===========================================================+
+| ChannelHandler | close       | 67065 | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openAttack  | 66638 | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | openChannel | 66937 | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | replay      | 66339 | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | settle      | 66453 | 0       | 0        |
+|----------------+-------------+-------+---------+----------|
+| ChannelHandler | warp        | 66568 | 0       | 0        |
+â•°----------------+-------------+-------+---------+----------â•¯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 1434.44s (1434.43s CPU time)
+
+Ran 1 test suite in 1434.45s (1434.44s CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)
+
+## coverage check
+
+runs (stats lines, replay line dropped): 2000
+handler calls C: 400000
+  ok   forge reports runs 2000, calls 400000, reverts 0 (must equal the stats totals)
+actions: openChannel 66937, openAttack 66638, settle 66453, close 67065, replay 66339, warp 66568
+
+successful legitimate calls:
+  ok   open (honest, accepted)                              58378  (floor 6,667)
+  ok   settle (honest, accepted)                            27334  (floor 2,667)
+  ok   close (honest, accepted)                             27663  (floor 2,667)
+  info honest attempts settle/close [27581, 27900], skipped (no live channel) [247, 237], open skipped (cap) 8559
+
+attacks (attempts; every one must be rejected):
+  ok   sig device/valid                                     41675  (floor 2,000)
+  ok   sig device/foreign                                    9677  (floor 2,000)
+  ok   sig device/attacker                                  16258  (floor 2,000)
+  ok   sig device/corrupt                                   10427  (floor 2,000)
+  ok   sig gateway/valid                                    41475  (floor 2,000)
+  ok   sig gateway/foreign                                  12938  (floor 2,000)
+  ok   sig gateway/attacker                                 12568  (floor 2,000)
+  ok   sig gateway/corrupt                                  11056  (floor 2,000)
+  ok   sig merchant/valid                                   45023  (floor 2,000)
+  ok   sig merchant/foreign                                 11322  (floor 2,000)
+  ok   sig merchant/attacker                                 9454  (floor 2,000)
+  ok   sig merchant/corrupt                                 12238  (floor 2,000)
+  ok   voucher correct                                      18779  (floor 1,000)
+  ok   voucher stale_nonce                                   8124  (floor 1,000)
+  ok   voucher low_amount                                    8399  (floor 1,000)
+  ok   voucher over_deposit                                  9390  (floor 1,000)
+  ok   voucher other_channel                                 8118  (floor 1,000)
+  ok   voucher expired                                       7762  (floor 1,000)
+  ok   voucher wrong_chain                                   9659  (floor 1,000)
+  ok   voucher wrong_contract                                7806  (floor 1,000)
+  ok   open wrong_signer                                    14342  (floor 1,667)
+  ok   open payout_mismatch                                 14621  (floor 1,667)
+  ok   open expired_consent                                 21399  (floor 1,667)
+  ok   open zero_payout                                     16276  (floor 1,667)
+  ok   replay same_settle                                   13909  (floor 1,667)
+  ok   replay same_close                                    13965  (floor 1,667)
+  ok   replay other_settle                                  20456  (floor 1,667)
+  ok   replay other_close                                   15596  (floor 1,667)
+  ok   settle/close on a closed channel                     19409  (floor 400)
+  ok   single deviation: device sig only                     3622  (floor 364)
+  ok   single deviation: gateway sig only                    5473  (floor 364)
+  ok   single deviation: merchant sig only                   2385  (floor 364)
+  ok   single deviation: stale nonce only                    3274  (floor 364)
+  ok   single deviation: amount <= paid only                 2464  (floor 364)
+  ok   single deviation: amount > deposit only               4316  (floor 364)
+  ok   single deviation: other channel only                  3839  (floor 364)
+  ok   single deviation: expired only                        3419  (floor 364)
+  ok   single deviation: wrong chainId only                  2532  (floor 364)
+  ok   single deviation: wrong contract only                 2996  (floor 364)
+  ok   single deviation: closed channel, valid voucher       3330  (floor 364)
+
+  ok   attack settle/close: attempts [38872, 39165] rejected [38872, 39165]
+  ok   closed target: attempts 19409 rejected 19409
+  ok   open attack: attempts [14342, 14621, 21399, 16276] rejected [14342, 14621, 21399, 16276]
+  ok   replay: attempts [13909, 13965, 20456, 15596] rejected [13909, 13965, 20456, 15596]
+  ok   voucher modes: attempts [18779, 8124, 8399, 9390, 8118, 7762, 9659, 7806] rejected [18779, 8124, 8399, 9390, 8118, 7762, 9659, 7806]
+  ok   sig modes: attempts [[41675, 9677, 16258, 10427], [41475, 12938, 12568, 11056], [45023, 11322, 9454, 12238]] rejected [[41675, 9677, 16258, 10427], [41475, 12938, 12568, 11056], [45023, 11322, 9454, 12238]]
+  ok   single deviations: attempts [3622, 5473, 2385, 3274, 2464, 4316, 3839, 3419, 2532, 2996, 3330] rejected [3622, 5473, 2385, 3274, 2464, 4316, 3839, 3419, 2532, 2996, 3330]
+  info attack settle/close total 78037, rejected 78037; replay skipped (nothing stored yet) 2413
+
+COVERAGE CHECK: PASS
