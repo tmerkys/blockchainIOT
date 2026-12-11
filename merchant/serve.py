@@ -1,13 +1,13 @@
 """Run the merchant service (v3 F3 + F4): TLS 1.3, mTLS by default.
 
-    MERCHANT_ENV_FILE=/etc/magis-merchant/merchant.env python -m merchant.serve
+    MERCHANT_ENV_FILE=/etc/iotpay-merchant/merchant.env python -m merchant.serve
 
 The gateway must present a client certificate issued by the project CA (mTLS),
 on top of the IP allowlist from F3. TLS material, from the merchant env file:
 
-    MERCHANT_TLS_CERT   default /etc/magis-merchant/tls/merchant.pem
-    MERCHANT_TLS_KEY    default /etc/magis-merchant/tls/merchant.key   (mode 600, merchant)
-    MERCHANT_TLS_CA     default /etc/magis-merchant/tls/ca.pem
+    MERCHANT_TLS_CERT   default /etc/iotpay-merchant/tls/merchant.pem
+    MERCHANT_TLS_KEY    default /etc/iotpay-merchant/tls/merchant.key   (mode 600, merchant)
+    MERCHANT_TLS_CA     default /etc/iotpay-merchant/tls/ca.pem
     MERCHANT_MTLS       default 1; 0 = TLS without client certificates
     MERCHANT_PLAIN_HTTP 1 = legacy plain HTTP (explicit; no fallback otherwise)
     MERCHANT_HOST / MERCHANT_PORT   default 0.0.0.0 / 8100
@@ -24,7 +24,7 @@ from pathlib import Path
 from merchant.service import Merchant, MerchantConfig, _load_env_file, create_app
 from shared.tls import serve_plain, serve_tls
 
-TLS_DIR = Path("/etc/magis-merchant/tls")
+TLS_DIR = Path("/etc/iotpay-merchant/tls")
 
 
 def _flag(env: dict[str, str], name: str, default: bool) -> bool:

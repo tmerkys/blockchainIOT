@@ -1,4 +1,4 @@
-"""v3.1 G4 decision D2: the dishonest sensor (`magis-merchant@sensorfault`) and the honest one.
+"""v3.1 G4 decision D2: the dishonest sensor (`iotpay-merchant@sensorfault`) and the honest one.
 
 The fault switch exists ONLY on a merchant started with MERCHANT_SENSOR_FAULT=1: the honest
 sensor has no /fault route, no fault state, and its offers are unchanged. On the fault

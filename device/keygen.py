@@ -2,7 +2,7 @@
 
     python device/keygen.py --write-env
 
-M2's requirement, from CLAUDE.md: "Key generated *on the Pi*, private key never
+Milestone M2's requirement: "Key generated *on the Pi*, private key never
 leaves it." This script is how that happens. It creates a fresh secp256k1 key,
 writes it as a Web3 Secret Storage keystore (scrypt-encrypted JSON) under
 `device/keystore/` — which is gitignored — and prints the *address* and nothing

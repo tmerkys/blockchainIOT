@@ -9,14 +9,14 @@ address printed, private key never printed or sent) with two conveniences
 that make K of them practical:
 
   * one passphrase, typed once on a TTY, encrypts all K keystores;
-  * each device gets an overlay env file `~/magis/.env.load.dev<i>` (mode
+  * each device gets an overlay env file `~/iotpay/.env.load.dev<i>` (mode
     0600, gitignored by `.env.*`) holding its `DEVICE_KEYSTORE` and the
     passphrase, the same way `keygen.py --write-env` stores the main one.
 
 The public addresses go to `device/keystore/load/addresses.json`, which is
 what `experiments/concurrency.py setup` reads over SSH to open the channels.
 
-These keys are load generators, not the thesis's device identity: they never
+These keys are load generators, not the study's device identity: they never
 hold ETH, their channels are funded by the load-test gateway key, and they
 exist so the gateway sees K independent signers. Keeping them on the Pi
 anyway keeps "the private key never leaves the device" true for every

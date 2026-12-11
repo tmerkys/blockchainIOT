@@ -1,4 +1,4 @@
-"""M5 analysis: per-condition statistics and the thesis figures.
+"""M5 analysis: per-condition statistics and the paper's figures.
 
     python experiments/analyze.py
 
@@ -7,7 +7,7 @@ Reads every `experiments/results/m5_*.csv` the runner wrote, and produces
   * a printed table per condition — n, mean, sd, 95% CI, median, min, max —
     for the reported latency and each term of its decomposition;
   * `experiments/analysis/summary.csv`, the same numbers in long form, which
-    is what the thesis tables are typeset from;
+    is what the paper's tables are typeset from;
   * `experiments/analysis/tests.csv`, Welch t-tests between transports within
     each (chain, config);
   * three figures, as PDF (for LaTeX) and PNG (for reading).
@@ -68,7 +68,7 @@ TERMS = [
     ("other_ms", "Other (countersign, framing)"),
 ]
 # Device CPU time per run (run_batch.py docstring): the M7 fallback, a proxy for
-# device energy, not a measurement of it. Only sessions after a0ea140 have it.
+# device energy, not a measurement of it. Only sessions after c10 have it.
 CPU_METRICS = ["cpu_sign_ms", "cpu_device_ms", "cpu_countersign_ms"]
 METRICS = (
     ["latency_ms"] + [t for t, _ in TERMS]

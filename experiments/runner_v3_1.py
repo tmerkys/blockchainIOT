@@ -7,7 +7,7 @@
     python experiments/runner_v3_1.py close --block P1 --max-spend-wei N         # one held tick + close() per channel
 
 Gateways: experiments/p1_stack.py (one per profile pair). Device side on the Pi over SSH, one
-process per batch, with the pair's overlay (~/magis/.env.g4.<pair>) and CHANNEL_ADDRESS set for
+process per batch, with the pair's overlay (~/iotpay/.env.g4.<pair>) and CHANNEL_ADDRESS set for
 the call: ev / toll / agent run `device/run_batch.py` (P1), `device/run_channel.py` (P2, close);
 sensor runs `device/run_buyer.py`; P6 runs `device/run_load.py` (gap 0, sequential gateway).
 

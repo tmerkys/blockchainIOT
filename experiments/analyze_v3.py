@@ -346,7 +346,7 @@ def economics() -> None:
                              "prices": "costs_2026-10-14 median", "eth_eur": eur})
     pd.DataFrame(rows).to_csv(OUT / "v3_economics.csv", index=False, float_format="%.6g")
 
-    # Thesis Table 27 (mainnet cost table) with v3 gas: every operation, median and p10/p90 prices.
+    # Mainnet cost table with v3 gas: every operation, median and p10/p90 prices.
     # Deltas: E1 real txs (settle, open, close_only, deploy); settle_first from the Foundry snapshots
     # (+668: contracts/snapshots/PaymentChannel.json vs .v2.json; E1's first settle paid a NEW payout
     # account, a different scenario). L1 data fees kept at v2 values (deploy/open understated: longer

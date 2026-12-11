@@ -382,13 +382,13 @@ def main(argv: list[str] | None = None) -> int:
     print("\n=== 5. next ======================================================")
     print("  On the laptop, start the gateway on all interfaces:")
     print(f"    uvicorn gateway.api:app --host {args.gateway_host} --port {port}")
-    print("\n  On the Pi, put these in ~/magis/.env:")
+    print("\n  On the Pi, put these in ~/iotpay/.env:")
     print(f"    CHANNEL_ADDRESS={channel}")
     print(f"    VERIFYING_CONTRACT={contract.address}")
     print(f"    CHAIN_ID={chain_id}")
     # v3 F5: the device verifies the gateway's signed receipts against this pinned address.
     print(f"    GATEWAY_ADDRESS={gateway.address}")
-    print("    DEVICE_KEYSTORE=/home/merkys/magis/device/keystore/device.json")
+    print("    DEVICE_KEYSTORE=/home/<user>/iotpay/device/keystore/device.json")
     print("    DEVICE_KEYSTORE_PASSWORD=<the passphrase you chose on the Pi>")
     print(f"    GATEWAY_URL=http://<laptop-ip>:{port}")
     # v3 F3: the Pi must NOT get the merchant key; the merchant service holds it

@@ -19,7 +19,7 @@ only the gateway layer can refuse (it exists for the case where the attestor agr
                         budget           0.9 requests/s (inside the 1/s limit), the PC edge server really
                                          serves it: only the 40-per-60 s budget can bind (cap 120 s)
   sensor_data_scaled    rate             DISHONEST sensor (D2, `fast`): readings every 0.5 s until refused
-  (magis-merchant@      over8 / over30   dishonest sensor over-counts (+8 % after 25, +30 % after 10): buyer refuses
+  (iotpay-merchant@      over8 / over30   dishonest sensor over-counts (+8 % after 25, +30 % after 10): buyer refuses
    sensorfault, :8121)  badsig           dishonest sensor signs the reading with another key: buyer refuses
 For rate / budget cases a refusal by another layer first (the attestor's meter_mismatch) is recorded
 and the trial continues to the planned code or the cap, so both are measured. Every trial row

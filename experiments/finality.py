@@ -17,7 +17,7 @@ Both are `time.time()` on the laptop — the clock the gateway stamps t3/t4/t5
 with — so `t_safe − t4` and `t_finalized − t4` are single-clock durations with
 no cross-machine term, and `latency_ms + (t_finalized − t4)` (device span +
 gateway-clock span) is the time from the sensor event to finality, still free of
-clock skew (thesis brief §1.4). *Run it on the gateway machine.*
+clock skew. *Run it on the gateway machine.*
 
 What the tags mean: on Ethereum, `safe` is the latest justified checkpoint and
 `finalized` the latest finalized one (Casper FFG, ~2 epochs ≈ 13 min). On Base
@@ -153,7 +153,7 @@ class HttpRpc:
         self._id += 1
         body = json.dumps({"jsonrpc": "2.0", "id": self._id, "method": method, "params": params}).encode()
         req = urllib.request.Request(
-            self.url, body, {"content-type": "application/json", "user-agent": "magis-finality"}
+            self.url, body, {"content-type": "application/json", "user-agent": "iotpay-finality"}
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:

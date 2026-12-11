@@ -1,4 +1,4 @@
-# Pinned per CLAUDE.md "Stack" section. Target: Python 3.11.
+# Pinned versions. Target: Python 3.11.
 # Resolved and installed cleanly together as of 2026-08-30 (see conversation
 # history) — reinstall into a fresh venv and re-pin if you bump any of these.
 

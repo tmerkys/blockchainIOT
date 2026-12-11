@@ -5,7 +5,7 @@
 Order: **E4 sweep (local)** → **E2: V0 → V1 → V2 → V3 → V0-repeat** (each under both WiFi
 settings) → **E3** → **E5** → *optional* **V3 + coincurve** → **E4 live (2–3 sizes)**.
 Everything on Base Sepolia, one RPC node (publicnode), one day. Prepared 2026-12-01 at commit
-`04eb3ba`; re-tag the commit you actually run (`git tag v3-day-<date>`) and record it in every
+`c29`; re-tag the commit you actually run (`git tag v3-day-<date>`) and record it in every
 `docs/measurements.md` entry.
 
 > **Not everything below exists yet.** Steps marked **[TO BUILD]** need code before the day
@@ -20,7 +20,7 @@ Everything on Base Sepolia, one RPC node (publicnode), one day. Prepared 2026-12
 | B1 | **E4 sweep script** | Nothing sends graded over-reports yet; the smoke tests did single ones by hand. | `experiments/e4_sweep.py --sizes 0.5,1,2,5,8,15,30,100 --positions early,late --reps 5 [--live]`; hold path only; CSV `e4_*.csv` |
 | B2 | **Receipt switch** | Since F5 the gateway always signs receipts (4.8–6.8 ms) and the device always verifies (≈ 19.7 ms on the Pi). Without a switch, V1 and V2 already contain V3's cost and the ablation is wrong. | gateway `GATEWAY_RECEIPTS=0`; device `VERIFY_RECEIPTS=0` (column `receipt` = `off`) |
 | B3 | **Variant support in the runner** | `runner.py --experiment` accepts only `m5`/`tp`/`v2` prefixes and has no variant column. | `--experiment v3 --variant V1` → prefix `v3_`, column `variant`, `wifiPowersave` already recorded |
-| B4 | **V0 merchant key** (decision needed) | V0 is the legacy v2 flow, where the device countersigns with the merchant key, but F3 removed that key from the device on purpose. | V0 uses a **dedicated throwaway "legacy merchant" key**, only on the v2 contract (which needs no consent), set in a V0-only overlay on the Pi and deleted afterwards. The real merchant key stays in `/etc/magis-merchant`. |
+| B4 | **V0 merchant key** (decision needed) | V0 is the legacy v2 flow, where the device countersigns with the merchant key, but F3 removed that key from the device on purpose. | V0 uses a **dedicated throwaway "legacy merchant" key**, only on the v2 contract (which needs no consent), set in a V0-only overlay on the Pi and deleted afterwards. The real merchant key stays in `/etc/iotpay-merchant`. |
 | B5 | **E3 per-voucher CSV** | `device/run_channel.py` prints hold round-trip statistics but writes no rows. | `run_channel.py --csv experiments/results/e3_<...>.csv` (per voucher: t0, t1, rtt, merchant_ms, receipt, t_receipt_verify_ms) |
 | B6 | **E5 v3 variants** | `experiments/throughput.py` measures the v2 relayer only. | `throughput.py --gateway-variants base,policy,merchant,receipt,all --n 1000` (local, no chain) |
 
@@ -32,34 +32,34 @@ tag (`git fetch origin && git checkout --detach <tag>`; the Pi can fetch from Gi
 ## 1. Preconditions checklist (≈ 45 min, the morning of)
 
 **Network**
-- [ ] **Fixed IPs** (DHCP reservations on the ZTE router): PC `192.168.32.54`, Pi WiFi
-  `192.168.32.65`, Pi Ethernet: reserve its address too (`ssh magis-pi ip -br addr show eth0`).
-  The certificates' IP SANs are `192.168.32.54` (gateway) and `192.168.32.65` (merchant); if an
+- [ ] **Fixed IPs** (DHCP reservations on the router): PC `<GATEWAY_IP>`, Pi WiFi
+  `<PI_IP>`, Pi Ethernet: reserve its address too (`ssh iotpay-pi ip -br addr show eth0`).
+  The certificates' IP SANs are `<GATEWAY_IP>` (gateway) and `<PI_IP>` (merchant); if an
   address changes, regenerate (`docs/merchant-deploy.md` F4).
 - [ ] Router still **WPA2-PSK only** (WPA2/WPA3 transition mode breaks the Pi's WiFi).
 - [ ] **Ethernet cable plugged in.** `runner.py` needs both Pi links up, because it switches between
   them (smoke test v3-S1 could not use it because `eth0` had no carrier):
-  `ssh magis-pi 'ip -br link show eth0'` → `UP`.
+  `ssh iotpay-pi 'ip -br link show eth0'` → `UP`.
 - [ ] Windows firewall allows inbound TCP 8000 (gateway) on the PC.
 
 **Pi performance settings** (the governor resets on every reboot; set after the last reboot)
 ```bash
-ssh magis-pi 'echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor'   # you: needs sudo
-ssh magis-pi 'cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor'                            # → performance
+ssh iotpay-pi 'echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor'   # you: needs sudo
+ssh iotpay-pi 'cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor'                            # → performance
 ```
 **WiFi power saving** (E2 runs every variant under both settings)
 ```bash
-ssh magis-pi 'nmcli -g NAME,TYPE connection show --active'          # the WiFi connection name, e.g. "magis-wifi"
-ssh magis-pi 'sudo nmcli connection modify "magis-wifi" 802-11-wireless.powersave 2 && sudo nmcli connection up "magis-wifi"'   # 2 = OFF (controlled)
-ssh magis-pi 'sudo nmcli connection modify "magis-wifi" 802-11-wireless.powersave 3 && sudo nmcli connection up "magis-wifi"'   # 3 = ON (default)
-ssh magis-pi 'iw dev wlan0 get power_save'                         # verify: "Power save: off" / "on"
+ssh iotpay-pi 'nmcli -g NAME,TYPE connection show --active'          # the WiFi connection name, e.g. "iotpay-wifi"
+ssh iotpay-pi 'sudo nmcli connection modify "iotpay-wifi" 802-11-wireless.powersave 2 && sudo nmcli connection up "iotpay-wifi"'   # 2 = OFF (controlled)
+ssh iotpay-pi 'sudo nmcli connection modify "iotpay-wifi" 802-11-wireless.powersave 3 && sudo nmcli connection up "iotpay-wifi"'   # 3 = ON (default)
+ssh iotpay-pi 'iw dev wlan0 get power_save'                         # verify: "Power save: off" / "on"
 ```
 (`sudo nmcli` is allowed for the remote session; reconnecting WiFi takes ≈ 10 s, so wait for
-`ping -c 3 192.168.32.54` before starting a batch.)
+`ping -c 3 <GATEWAY_IP>` before starting a batch.)
 
-**Clocks** (latency crosses two clocks; CLAUDE.md requires this before every session)
+**Clocks** (latency crosses two clocks; required before every session, see `docs/replication.md`)
 ```bash
-ssh magis-pi 'chronyc tracking | grep -E "System time|Leap"; chronyc sources | head'   # |offset| < 1 ms
+ssh iotpay-pi 'chronyc tracking | grep -E "System time|Leap"; chronyc sources | head'   # |offset| < 1 ms
 # PC (PowerShell as admin):
 w32tm /resync
 w32tm /stripchart /computer:time.cloudflare.com /samples:5 /dataonly                  # offsets within a few ms
@@ -72,9 +72,9 @@ Record both offsets in `docs/measurements.md`.
 
 **Services and config**
 ```bash
-ssh magis-pi 'systemctl is-active magis-merchant; sudo journalctl -u magis-merchant -n 3 --no-pager'   # active, https
-ssh magis-pi 'cd ~/magis && git rev-parse --short HEAD && grep -E "^(VERIFYING_CONTRACT|CHANNEL_ADDRESS|GATEWAY_URL|GATEWAY_ADDRESS|SERVICE_PROFILE)=" .env'
-ssh magis-pi 'grep -c "^MERCHANT_PRIVATE_KEY=" ~/magis/.env'                                         # 0
+ssh iotpay-pi 'systemctl is-active iotpay-merchant; sudo journalctl -u iotpay-merchant -n 3 --no-pager'   # active, https
+ssh iotpay-pi 'cd ~/iotpay && git rev-parse --short HEAD && grep -E "^(VERIFYING_CONTRACT|CHANNEL_ADDRESS|GATEWAY_URL|GATEWAY_ADDRESS|SERVICE_PROFILE)=" .env'
+ssh iotpay-pi 'grep -c "^MERCHANT_PRIVATE_KEY=" ~/iotpay/.env'                                         # 0
 python scripts/gateway_serve.py          # PC, venv; prints https://0.0.0.0:8000 (device link: tls)
 ```
 Then `GET /health` → `status ok`, `paymentChannel 0xA389…6ad8`, `merchantLink.tls = mtls`.
@@ -106,7 +106,7 @@ none). Use it to pick the 2–3 live sizes for Block G.
 # v3 channel for V1–V3 (and V3+coincurve), on the v3 contract; consent comes from the merchant over mTLS
 python scripts/m2_setup.py --device-address 0x8E0EF096D41166B7E5585498E3b6dDe4C843FDA8 \
     --contract 0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8 --deposit-eth 0.00003
-# → put the printed CHANNEL_ADDRESS into the Pi's ~/magis/.env (and the PC .env, written by the script)
+# → put the printed CHANNEL_ADDRESS into the Pi's ~/iotpay/.env (and the PC .env, written by the script)
 ```
 V0's v2 channel is opened in Block C.
 
@@ -117,8 +117,8 @@ redeployed (saves ≈ 3.4e13 wei; redeploy instead if you prefer it literal).
 ```bash
 # PC: a results-v2 worktree with the libs copied in, its own env (v2 contract, a NEW v2 channel whose
 # merchant is the throwaway legacy key from B4), plain HTTP gateway on :8000. Stop the v3 gateway first.
-git worktree add --detach ../magis-v2 results-v2 && cp -r contracts/lib ../magis-v2/contracts/lib
-# Pi: a second checkout at results-v2 (~/magis-v2) with a V0 .env (v2 contract + channel + legacy merchant key)
+git worktree add --detach ../iotpay-v2 results-v2 && cp -r contracts/lib ../iotpay-v2/contracts/lib
+# Pi: a second checkout at results-v2 (~/iotpay-v2) with a V0 .env (v2 contract + channel + legacy merchant key)
 # then, per WiFi setting:
 python experiments/runner.py --transport wifi --n 30 --expect-provider publicnode --experiment v3 --variant V0   # [B3]
 ```
@@ -130,7 +130,7 @@ For each setting (powersave OFF first, then ON; see §1), in this order:
 
 | variant | gateway | merchant link | device | receipts |
 |---|---|---|---|---|
-| **V1** + separate merchant | `GATEWAY_PLAIN_HTTP=1`, `GATEWAY_MERCHANT_PLAIN_HTTP=1`, `GATEWAY_RECEIPTS=0` | merchant `MERCHANT_PLAIN_HTTP=1` (you: edit `/etc/magis-merchant/merchant.env`, `sudo systemctl restart magis-merchant`) | `ALLOW_PLAINTEXT_HTTP=1`, `GATEWAY_URL=http://…`, `VERIFY_RECEIPTS=0` | off |
+| **V1** + separate merchant | `GATEWAY_PLAIN_HTTP=1`, `GATEWAY_MERCHANT_PLAIN_HTTP=1`, `GATEWAY_RECEIPTS=0` | merchant `MERCHANT_PLAIN_HTTP=1` (you: edit `/etc/iotpay-merchant/merchant.env`, `sudo systemctl restart iotpay-merchant`) | `ALLOW_PLAINTEXT_HTTP=1`, `GATEWAY_URL=http://…`, `VERIFY_RECEIPTS=0` | off |
 | **V2** + TLS | TLS (default), `GATEWAY_RECEIPTS=0` | mTLS (remove `MERCHANT_PLAIN_HTTP`, restart) | https, `VERIFY_RECEIPTS=0` | off |
 | **V3** + signed response (= full v3) | TLS, receipts on | mTLS | https, verify on | on |
 
@@ -147,9 +147,9 @@ As Block C, n = 10 per WiFi setting, to show drift over the day.
 ### Block F — E3 channel mode, v2 vs v3 (≈ 30 min) **[TO BUILD: B5]**
 ```bash
 # v3: every voucher on the hold path (TLS, merchant, receipts), one close
-ssh magis-pi 'cd ~/magis && ./venv/bin/python device/run_channel.py --ticks 200 --realtime --csv experiments/results/e3_v3_<stamp>.csv'
+ssh iotpay-pi 'cd ~/iotpay && ./venv/bin/python device/run_channel.py --ticks 200 --realtime --csv experiments/results/e3_v3_<stamp>.csv'
 # v2 baseline: results-v2 checkout (vouchers stay on the device, one close)
-ssh magis-pi 'cd ~/magis-v2 && ./venv/bin/python device/run_channel.py --ticks 200 --realtime'
+ssh iotpay-pi 'cd ~/iotpay-v2 && ./venv/bin/python device/run_channel.py --ticks 200 --realtime'
 ```
 200 × 2 s ≈ 6.7 min each, plus setup.
 
@@ -161,7 +161,7 @@ Single core, no chain; compare with v2's 19.00 ms / 53 vouchers/s.
 
 ### Block H — optional: V3 + coincurve, separate venv (≈ 30 min)
 ```bash
-ssh magis-pi 'cd ~/magis && python3 -m venv venv-coincurve && ./venv-coincurve/bin/pip install -r <device requirements> coincurve'
+ssh iotpay-pi 'cd ~/iotpay && python3 -m venv venv-coincurve && ./venv-coincurve/bin/pip install -r <device requirements> coincurve'
 # run V3 again with the device on venv-coincurve (both WiFi settings, n = 30); never pool with V3
 ```
 

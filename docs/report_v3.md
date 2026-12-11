@@ -1,264 +1,264 @@
-# Prototipo v3 ataskaita: saugumo pakeitimai, eksperimentai ir rezultatai
+# Prototype v3 report: security changes, experiments and results
 
-Parengta 2026-12-01 pagal `docs/prototype_v3_spec.md` E skyrių. Šaka `v3-security`; matavimų diena –
-2026-12-01, Base Sepolia, vienas RPC mazgas (publicnode). Visi skaičiai paimti iš repozitorijos failų;
-prie kiekvienos lentelės nurodytas šaltinis. Skaičiai rašomi su dešimtainiu kableliu.
+Prepared 2026-12-01 for the v3 experiments E1–E7 (decisions in `docs/decisions.md`). Branch `v3-security`; measurement day
+2026-12-01, Base Sepolia, a single RPC node (publicnode). All numbers are taken from repository files;
+each table names its source. Numbers are written with a decimal comma.
 
-**Žymėjimas „±“.** Visose šios ataskaitos lentelėse ir visose ankstesnėse santraukose
-(`docs/measurements.md`, `docs/thesis-brief.md`) „vidurkis ± h“ reiškia **95 % pasikliautinojo
-intervalo pusplotį** pagal Stjudento t skirstinį: h = t(0,975; n−1) · SD / √n. Tai **ne** standartinis
-nuokrypis; SD pateikiamas atskiru stulpeliu. Patikrinta: V0 (kontroliuojamas WiFi) 932,3 ± 38,9 ms
-atitinka SD = 104,2 ms, n = 30 (`experiments/analysis/v3_e2_latency.csv`).
-
----
-
-## 1. Kas pasikeitė ir kodėl
-
-**F1 – atskiras išmokos adresas `payout`** (`430f034`, `0ad7f39`). v2 lėšos keliavo į pirkėjo
-pasirašymo rakto (merchant) adresą, todėl pavogtas raktas reiškė ir pavogtas lėšas. v3 kanale yra
-nekeičiamas laukas `payout`; `settle()` ir `close()` moka tik jam. Kad finansuotojas negalėtų įrašyti
-savo adreso, `open()` tikrina pardavėjo EIP-712 sutikimą `OpenTerms(device, gateway, merchant, payout,
-deadline)`; grandinė ir sutarties adresas įeina per EIP-712 domeną. Sutikimas turi galiojimo terminą
-(`deadline`), kad pardavėjas galėtų atsisakyti seno, pvz. kompromituoto, `payout`. Funkcijos, kuri
-keistų `payout`, nėra.
-
-**F2 – paslaugos profilis ir tikėtinumo patikra šliuze** (`05f5722`, `748c171`). v2 šliuzas tikrino tik
-parašus, o kWh buvo matomi tik `serviceRef` maiše. v3 įrenginys siunčia ir atvirus paslaugos laukus.
-Šliuzas perskaičiuoja `serviceRef`, tikrina sumą (vienetai × kaina) ir greitį pagal profilį
-(`config/service_profiles.json`). Greitis ribojamas žetonų kibiru: ne daugiau kaip 30 s didžiausios
-galios energijos, papildoma pagal min(įrenginio Δt, šliuzo Δt). Atmetimas = HTTP 422 su priežasties
-kodu, transakcija nesiunčiama.
-
-**F3 – pardavėjas kaip atskira tarnyba su savo skaitikliu** (`c117521`, `8520965`). Pardavėjo raktas
-išimtas iš įrenginio programos ir jo `.env`. Pardavėjo tarnyba (FastAPI) veikia kaip atskiras Linux
-naudotojas `merchant`, raktas laikomas `/etc/magis-merchant` (700). Tarnyba turi nepriklausomą
-skaitiklio modelį (±0,5 %) ir kontrasignuoja tik tada, kai kanalo suma sutampa su jos matavimu:
-leidžiama 1,1 % paklaida plius 0,25 s laiko leidimas. Srautas: Pi → šliuzas → pardavėjas → grandinė.
-Kitas pakeitimas: lyginamos **kanalo** sumos, ne sesijų (#15 klaida, žr. 8.7 sk.).
-
-**F4 – TLS visose jungtyse** (`b8130df`). Nuosava CA, tik TLS 1.3, prisegta CA be sistemos saugyklos,
-ilgalaikis (keep-alive) ryšys, be atsarginio HTTP. Šliuzas → pardavėjas naudoja abipusį TLS (mTLS).
-Rankinis paspaudimas (handshake) atliekamas prieš pirmą kvitą, todėl kvito kelyje jo nėra.
-
-**F5 – pasirašytas šliuzo atsakymas** (`f182841`). Šliuzas grąžina EIP-712
-`SettlementReceipt(channel, nonce, cumulativeAmount, txHash, chainId)` su savo parašu. Įrenginys
-tikrina, kad pasirašė **jo `.env` prisegtas** šliuzo adresas ir kad laukai sutampa su išsiųstu kvitu.
-Nepriklausomas patikrinimas per kitą RPC mazgą – `scripts/verify_onchain.py`.
-
-**F6 – nauji profiliai (`toll`, `sensor_data`, `agent_compute`) – neįgyvendinta.** Laiko neliko; spec.
-F skyriaus prioritetuose F6 yra paskutinė. Dėl to nėra ir E6 (žr. 9 sk.).
+**The “±” notation.** In every table of this report and in all earlier summaries
+(`docs/measurements.md`), “mean ± h” means the **half-width of the 95 % confidence
+interval** from Student's t distribution: h = t(0,975; n−1) · SD / √n. It is **not** the standard
+deviation; SD is given in a separate column. Checked: V0 (controlled WiFi) 932,3 ± 38,9 ms
+corresponds to SD = 104,2 ms, n = 30 (`experiments/analysis/v3_e2_latency.csv`).
 
 ---
 
-## 2. Raktų ir vaidmenų išdėstymas: v2 ir v3
+## 1. What changed and why
 
-| Raktas | v2: kur laikomas | v3: kur laikomas | Kas juo pasirašo | Ką gali užpuolikas, pavogęs raktą (v3) |
+**F1 – a separate payout address `payout`** (`c21`, `c22`). In v2 the funds went to the address of the
+countersigning key (merchant), so a stolen key also meant stolen funds. A v3 channel has an
+immutable field `payout`; `settle()` and `close()` pay only to it. So that the funder cannot write in
+its own address, `open()` checks the merchant's EIP-712 consent `OpenTerms(device, gateway, merchant, payout,
+deadline)`; the chain and the contract address enter through the EIP-712 domain. The consent has an expiry
+(`deadline`), so that the merchant can withdraw an old, e.g. compromised, `payout`. There is no function
+that would change `payout`.
+
+**F2 – service profile and plausibility check at the gateway** (`c23`, `c24`). The v2 gateway checked only
+signatures, and the kWh were visible only inside the `serviceRef` hash. In v3 the device also sends the plain service fields.
+The gateway recomputes `serviceRef`, checks the amount (units × price) and the rate against the profile
+(`config/service_profiles.json`). The rate is limited by a token bucket: at most 30 s of energy at maximum
+power, refilled by min(device Δt, gateway Δt). A refusal = HTTP 422 with a reason
+code; no transaction is sent.
+
+**F3 – the merchant as a separate service with its own meter** (`c25`, `c26`). The merchant key was
+removed from the device program and its `.env`. The merchant service (FastAPI) runs as a separate Linux
+user `merchant`; the key is kept in `/etc/iotpay-merchant` (700). The service has an independent
+meter model (±0,5 %) and countersigns only when the channel total matches its own measurement:
+an error of 1,1 % plus a 0,25 s timing allowance is permitted. Flow: Pi → gateway → merchant → chain.
+A further change: **channel** totals are compared, not session totals (error #15, see `docs/ai_errors.md`).
+
+**F4 – TLS on every link** (`c27`). Own CA, TLS 1.3 only, CA pinned without the system store,
+a long-lived (keep-alive) connection, no HTTP fallback. Gateway → merchant uses mutual TLS (mTLS).
+The handshake is done before the first voucher, so it is not on the voucher path.
+
+**F5 – signed gateway response** (`c28`). The gateway returns an EIP-712
+`SettlementReceipt(channel, nonce, cumulativeAmount, txHash, chainId)` with its signature. The device
+checks that the signer is the gateway address **pinned in its `.env`** and that the fields match the voucher it sent.
+Independent verification through another RPC node – `scripts/verify_onchain.py`.
+
+**F6 – new profiles (`toll`, `sensor_data`, `agent_compute`) – not implemented.** No time was left; in the spec's
+section F priorities F6 is last. For the same reason there is no E6 (see section 9).
+
+---
+
+## 2. Keys and roles: v2 and v3
+
+| Key | v2: where it is kept | v3: where it is kept | What it signs | What an attacker who steals the key can do (v3) |
 |---|---|---|---|---|
-| Įrenginio | Pi raktų saugykla (sugeneruotas Pi) | tas pats | įrenginio agentas: kvitai | Pasirašyti kvitus. Be pardavėjo kontrasignavimo ir šliuzo parašo jų atsiskaityti negali; per dideli kiekiai atmetami (F2, F3), išskyrus likutinę paklaidą (4 sk.). |
-| Pardavėjo (merchant) | **Pi `~/magis/.env`, ta pati programa kaip įrenginio** | Pi, atskira tarnyba, naudotojas `merchant`, `/etc/magis-merchant` (700); įrenginio naudotojas jo neperskaito | pardavėjo tarnyba: kontrasignavimas, `OpenTerms` sutikimas | Kontrasignuoti ir duoti sutikimą. Lėšos vis tiek eina tik į `payout`. Sutikimas su nauju `payout` galioja tik kanalams, kuriuos finansuoja pats užpuolikas (`test_stolenMerchantKeyOnlyOpensChannelsTheThiefFunds`). |
-| Šliuzo | PC `.env` | PC `.env` (v3: NTFS ACL tik autoriaus paskyrai) | šliuzas: kvitų kontrasignavimas, kvitų atsakymai (F5), dujų mokėjimas | Vienas lėšų perkelti negali (3-iš-3). Gali suklastoti „atsiskaityta“ atsakymą; tai aptinka tik `verify_onchain.py`. |
-| Finansuotojo | PC `.env` (laboratorijoje tas pats raktas kaip šliuzo) | tas pats | kanalų atidarymas, grąžinimų gavėjas | Prarandamas neįnešto likučio valdymas; atidaryto kanalo lėšų į kitą adresą nukreipti negali (`payout` reikia pardavėjo sutikimo). |
-| `payout` piniginė | – (v2 nebuvo) | sistemoje nėra (šaltoji piniginė, `0x2474…61d5`) | niekas sistemoje | – |
-| TLS raktai | – | šliuzo serverio raktas PC; pardavėjo serverio raktas Pi; šliuzo kliento sertifikatas (mTLS) PC | TLS rankiniai paspaudimai | Įsiterpti į tą jungtį (MITM). Kvitų suklastoti negali (EIP-712 parašai). |
+| Device | Pi keystore (generated on the Pi) | the same | device agent: vouchers | Sign vouchers. Without the merchant's countersignature and the gateway's signature it cannot settle them; excessive quantities are refused (F2, F3), except for the residual tolerance (section 4). |
+| Merchant | **Pi `~/iotpay/.env`, the same program as the device** | Pi, a separate service, user `merchant`, `/etc/iotpay-merchant` (700); the device user cannot read it | merchant service: countersigning, `OpenTerms` consent | Countersign and give consent. The funds still go only to `payout`. Consent to a new `payout` is valid only for channels the attacker funds itself (`test_stolenMerchantKeyOnlyOpensChannelsTheThiefFunds`). |
+| Gateway | PC `.env` | PC `.env` (v3: NTFS ACL for the author's account only) | gateway: countersigning vouchers, voucher responses (F5), paying gas | Cannot move funds alone (3-of-3). Can forge a “settled” response; only `verify_onchain.py` detects this. |
+| Funder | PC `.env` (in the lab the same key as the gateway) | the same | opening channels, receiver of refunds | Loses control of the uncommitted balance; cannot redirect an open channel's funds to another address (`payout` needs the merchant's consent). |
+| `payout` wallet | – (did not exist in v2) | not in the system (cold wallet, `0x2474…61d5`) | nothing in the system | – |
+| TLS keys | – | gateway server key on the PC; merchant server key on the Pi; gateway client certificate (mTLS) on the PC | TLS handshakes | Intercept that link (MITM). Cannot forge vouchers (EIP-712 signatures). |
 
-Šaltiniai: `docs/decisions.md` (F1, F3, F4, F5), `docs/measurements.md` (dūmų testai v3-S2 ir v3-S3:
-diegimo patikra).
+Sources: `docs/decisions.md` (F1, F3, F4, F5), `docs/measurements.md` (smoke tests v3-S2 and v3-S3:
+deployment check).
 
 ---
 
-## 3. E1–E7 rezultatai
+## 3. E1–E7 results
 
-### E1 – `payout` dujų kaina
+### E1 – gas cost of `payout`
 
-| Iškvietimas | v2 (tikra, Base Sepolia) | v3 (tikra, Base Sepolia) | Δ | Δ % | v3 Foundry |
+| Call | v2 (real, Base Sepolia) | v3 (real, Base Sepolia) | Δ | Δ % | v3 Foundry |
 |---|---|---|---|---|---|
 | deploy | 2 037 870 | 2 290 527 | +252 657 | +12,4 % | – |
-| open (pirmas) | 167 067 | 195 968 | +28 901 | +17,3 % | 195 920 |
-| open (vėlesnis) | 149 967 | 178 868 | +28 901 | +19,3 % | 178 820 |
+| open (first) | 167 067 | 195 968 | +28 901 | +17,3 % | 195 920 |
+| open (later) | 149 967 | 178 868 | +28 901 | +19,3 % | 178 820 |
 | **settle** | **77 290** | **77 909** | **+619** | **+0,80 %** | 77 945 |
 | close_only | 143 590 | 127 515 | −16 075 | −11,2 % | 127 551 |
 
-Šaltiniai: `experiments/results/e1_base-sepolia_20261130T173514Z-300acc.csv` (v3 tx);
+Sources: `experiments/results/e1_base-sepolia_20261130T173514Z-300acc.csv` (v3 tx);
 `experiments/costs.py` `MEASURED_BY_VERSION["v2"]` (v2 tx); `contracts/snapshots/PaymentChannel.json`
-(Foundry); santrauka `docs/measurements.md`, „Session v3-E1“.
+(Foundry); summary in `docs/measurements.md`, “Session v3-E1”.
 
-`settle` pabrango 0,80 %, nes `payout` dalijasi saugyklos lizdu su `closed`. `open` brangsta dėl sutikimo
-patikros ir naujo lizdo, `close` pinga. **Hipotezė „settle +~3 %“ nepatvirtinta:** padidėjimas yra
-mažesnis, +0,80 %. Kaina eurais – 7 skyriuje.
+`settle` became 0,80 % more expensive, because `payout` shares a storage slot with `closed`. `open` costs more because of the consent
+check and the new slot; `close` becomes cheaper. **Hypothesis “settle +~3 %” not confirmed:** the increase is
+smaller, +0,80 %. Cost in euros – section 7.
 
-### E2 – vėlinimo abliacija (V0 → V3)
+### E2 – latency ablation (V0 → V3)
 
-Sąlygos: V0 = v2 kodas (`results-v2`); V1 = + atskiras pardavėjas; V2 = + TLS/mTLS; V3 = + pasirašytas
-atsakymas (pilnas v3); V3cc = V3, bet įrenginys su `coincurve` (C biblioteka). Visi variantai vykdyti
-pakaitomis, atsitiktine tvarka, n = 30 kiekvienam. Kontroliuojamas WiFi: energijos taupymas išjungtas,
-reguliatorius `performance`. Numatytasis WiFi: energijos taupymas įjungtas, reguliatorius irgi
-`performance`. 210/210 atsiskaitymų patvirtinti nepriklausomu mazgu. `latency_ms` = t0 (Pi) → t4
-(kvitas), matuojama Pi laikrodžiu.
+Conditions: V0 = v2 code (`results-v2`); V1 = + separate merchant; V2 = + TLS/mTLS; V3 = + signed
+response (full v3); V3cc = V3, but the device uses `coincurve` (C library). All variants were run
+interleaved, in random order, n = 30 each. Controlled WiFi: power saving off,
+governor `performance`. Default WiFi: power saving on, governor also
+`performance`. 210/210 settlements confirmed by an independent node. `latency_ms` = t0 (Pi) → t4
+(receipt), measured on the Pi clock.
 
-**Lentelė E2-1. Bendras vėlinimas, ms**
+**Table E2-1. Overall latency, ms**
 
-| WiFi | Variantas | Metrika | n | Vidurkis | SD | ± (95 % PI pusplotis) | 95 % PI | Mediana |
+| WiFi | Variant | Metric | n | Mean | SD | ± (95 % CI half-width) | 95 % CI | Median |
 |---|---|---|---|---|---|---|---|---|
-| kontrol. | V0 | latency_ms | 30 | 932,3 | 104,2 | 38,9 | [893,4; 971,2] | 951,7 |
-| kontrol. | V1 | latency_ms | 30 | 919,0 | 88,7 | 33,1 | [885,9; 952,1] | 946,7 |
-| kontrol. | V2 | latency_ms | 30 | 925,9 | 95,4 | 35,6 | [890,3; 961,5] | 943,1 |
-| kontrol. | V3 | latency_ms | 30 | 921,8 | 92,7 | 34,6 | [887,1; 956,4] | 953,1 |
-| kontrol. | V3 | + t_receipt_verify_ms | 30 | 941,4 | 92,7 | 34,6 | [906,7; 976,0] | 973,1 |
-| kontrol. | V3cc | latency_ms | 30 | 917,4 | 126,1 | 47,1 | [870,3; 964,4] | 917,3 |
-| kontrol. | V3cc | + t_receipt_verify_ms | 30 | 919,3 | 126,1 | 47,1 | [872,2; 966,4] | 919,3 |
-| numat. | V0 | latency_ms | 30 | 915,4 | 127,6 | 47,6 | [867,7; 963,0] | 935,4 |
-| numat. | V3 | latency_ms | 30 | 931,8 | 88,2 | 32,9 | [898,9; 964,7] | 947,3 |
-| numat. | V3 | + t_receipt_verify_ms | 30 | 951,5 | 88,1 | 32,9 | [918,6; 984,4] | 966,8 |
+| contr. | V0 | latency_ms | 30 | 932,3 | 104,2 | 38,9 | [893,4; 971,2] | 951,7 |
+| contr. | V1 | latency_ms | 30 | 919,0 | 88,7 | 33,1 | [885,9; 952,1] | 946,7 |
+| contr. | V2 | latency_ms | 30 | 925,9 | 95,4 | 35,6 | [890,3; 961,5] | 943,1 |
+| contr. | V3 | latency_ms | 30 | 921,8 | 92,7 | 34,6 | [887,1; 956,4] | 953,1 |
+| contr. | V3 | + t_receipt_verify_ms | 30 | 941,4 | 92,7 | 34,6 | [906,7; 976,0] | 973,1 |
+| contr. | V3cc | latency_ms | 30 | 917,4 | 126,1 | 47,1 | [870,3; 964,4] | 917,3 |
+| contr. | V3cc | + t_receipt_verify_ms | 30 | 919,3 | 126,1 | 47,1 | [872,2; 966,4] | 919,3 |
+| default | V0 | latency_ms | 30 | 915,4 | 127,6 | 47,6 | [867,7; 963,0] | 935,4 |
+| default | V3 | latency_ms | 30 | 931,8 | 88,2 | 32,9 | [898,9; 964,7] | 947,3 |
+| default | V3 | + t_receipt_verify_ms | 30 | 951,5 | 88,1 | 32,9 | [918,6; 984,4] | 966,8 |
 
-Šaltinis: `experiments/analysis/v3_e2_latency.csv`. Neapdoroti duomenys:
+Source: `experiments/analysis/v3_e2_latency.csv`. Raw data:
 `experiments/results/e2_controlled_V0-V1-V2-V3_20261201T145001Z-737839.csv`,
 `e2_default_V0-V3_20261201T145926Z-474d3f.csv`, `e2_controlled_V3cc_20261201T150422Z-2d6d05.csv`.
 
-**Lentelė E2-2. Welch t testai, latency_ms (skirtumas = b − a), ms**
+**Table E2-2. Welch t tests, latency_ms (difference = b − a), ms**
 
-| WiFi | a → b | Skirtumas | 95 % PI skirtumui | t | df | p |
+| WiFi | a → b | Difference | 95 % CI of the difference | t | df | p |
 |---|---|---|---|---|---|---|
-| kontrol. | V0 → V1 | −13,3 | [−63,3; +36,8] | −0,53 | 56,6 | 0,60 |
-| kontrol. | V1 → V2 | +6,9 | [−40,7; +54,5] | 0,29 | 57,7 | 0,77 |
-| kontrol. | V2 → V3 | −4,1 | [−52,7; +44,5] | −0,17 | 58,0 | 0,87 |
-| kontrol. | V0 → V3 | −10,5 | [−61,5; +40,5] | −0,41 | 57,2 | 0,68 |
-| numat. | V0 → V3 | +16,4 | [−40,4; +73,3] | 0,58 | 51,6 | 0,56 |
-| kontrol. | V3 → V3cc | −4,4 | [−61,7; +52,9] | −0,15 | 53,3 | 0,88 |
-| kontrol. | V3 → V3cc (+ verify) | −22,1 | [−79,4; +35,2] | −0,77 | 53,3 | 0,44 |
-| V0: kontrol. → numat. | – | −16,9 | [−77,2; +43,4] | −0,56 | 55,8 | 0,58 |
-| V3: kontrol. → numat. | – | +10,0 | [−36,7; +56,8] | 0,43 | 57,9 | 0,67 |
+| contr. | V0 → V1 | −13,3 | [−63,3; +36,8] | −0,53 | 56,6 | 0,60 |
+| contr. | V1 → V2 | +6,9 | [−40,7; +54,5] | 0,29 | 57,7 | 0,77 |
+| contr. | V2 → V3 | −4,1 | [−52,7; +44,5] | −0,17 | 58,0 | 0,87 |
+| contr. | V0 → V3 | −10,5 | [−61,5; +40,5] | −0,41 | 57,2 | 0,68 |
+| default | V0 → V3 | +16,4 | [−40,4; +73,3] | 0,58 | 51,6 | 0,56 |
+| contr. | V3 → V3cc | −4,4 | [−61,7; +52,9] | −0,15 | 53,3 | 0,88 |
+| contr. | V3 → V3cc (+ verify) | −22,1 | [−79,4; +35,2] | −0,77 | 53,3 | 0,44 |
+| V0: contr. → default | – | −16,9 | [−77,2; +43,4] | −0,56 | 55,8 | 0,58 |
+| V3: contr. → default | – | +10,0 | [−36,7; +56,8] | 0,43 | 57,9 | 0,67 |
 
-Šaltinis: `experiments/analysis/v3_e2_welch.csv` (ten ir komponentų testai).
+Source: `experiments/analysis/v3_e2_welch.csv` (which also holds the component tests).
 
-**Lentelė E2-2b. v3 prieaugis pagal komponentus, palyginti su V0 (95 % PI, Welch–Satterthwaite), ms**
+**Table E2-2b. v3 overhead by component, compared with V0 (95 % CI, Welch–Satterthwaite), ms**
 
-| WiFi | Dydis | Įvertis | 95 % PI |
+| WiFi | Quantity | Estimate | 95 % CI |
 |---|---|---|---|
-| kontrol. | latency_ms viduje: `merchant_ms`(V3) − `cpu_countersign_ms`(V0) | **+12,2** | [+10,5; +13,9] |
-| kontrol. | + šliuzo kvito pasirašymas (po t4; E3) | +17,3 | [+15,6; +19,0] |
-| kontrol. | + kvito patikra įrenginyje (kol įrenginys „žino“) | +36,9 | [+35,2; +38,6] |
-| kontrol. | *palyginimui: end-to-end Welch, latency_ms(V3) − latency_ms(V0)* | *−10,5* | *[−61,5; +40,5]* |
-| numat. | latency_ms viduje | **+11,0** | [+10,6; +11,4] |
-| numat. | + kvito pasirašymas + patikra | +35,7 | [+35,3; +36,2] |
-| numat. | *end-to-end Welch* | *+16,4* | *[−40,4; +73,3]* |
+| contr. | inside latency_ms: `merchant_ms`(V3) − `cpu_countersign_ms`(V0) | **+12,2** | [+10,5; +13,9] |
+| contr. | + gateway receipt signing (after t4; E3) | +17,3 | [+15,6; +19,0] |
+| contr. | + receipt check on the device (until the device “knows”) | +36,9 | [+35,2; +38,6] |
+| contr. | *for comparison: end-to-end Welch, latency_ms(V3) − latency_ms(V0)* | *−10,5* | *[−61,5; +40,5]* |
+| default | inside latency_ms | **+11,0** | [+10,6; +11,4] |
+| default | + receipt signing + check | +35,7 | [+35,3; +36,2] |
+| default | *end-to-end Welch* | *+16,4* | *[−40,4; +73,3]* |
 
-Šaltinis: `experiments/analysis/v3_e2_overhead.csv`. Šliuzas kvitą pasirašo gavęs transakcijos kvitą,
-t. y. po t4. `latency_ms` atima šliuzo laiką t4…t6, todėl kvito pasirašymas į `latency_ms` **neįeina**.
-Jis įeina tik į laiką, kol įrenginys sužino rezultatą. Komponentų įvertis yra ≈ 30 kartų tikslesnis
-už end-to-end palyginimą ir patenka į jo intervalą. Jis rodo, kad v3 prideda ≈ +12 ms į `latency_ms` ir
-≈ +37 ms iki patvirtinimo įrenginyje (gryno Python ECDSA). Spec. prognozė „+20–40 ms“ atitinka
-pastarąjį dydį. Prielaida: kiti keliai (RPC, grandinė) tarp variantų nesiskiria; tai rodo E2-3.
+Source: `experiments/analysis/v3_e2_overhead.csv`. The gateway signs the receipt after it has the transaction receipt,
+i.e. after t4. `latency_ms` subtracts the gateway time t4…t6, so receipt signing is **not** in `latency_ms`.
+It enters only the time until the device learns the result. The component estimate is ≈ 30 times more precise
+than the end-to-end comparison and falls inside its interval. It shows that v3 adds ≈ +12 ms to `latency_ms` and
+≈ +37 ms until confirmation on the device (pure-Python ECDSA). The spec's forecast “+20–40 ms” matches
+the latter quantity. Assumption: the other paths (RPC, chain) do not differ between variants; E2-3 shows this.
 
-**Lentelė E2-3. Komponentai, vidurkis ± 95 % PI pusplotis, ms (n = 30, jei nenurodyta kitaip)**
+**Table E2-3. Components, mean ± 95 % CI half-width, ms (n = 30 unless stated otherwise)**
 
-| Komponentas | V0 | V1 | V2 | V3 | V3cc | V0 numat. | V3 numat. |
+| Component | V0 | V1 | V2 | V3 | V3cc | V0 default | V3 default |
 |---|---|---|---|---|---|---|---|
-| Įrenginio pasirašymas (`signing_ms`) | 13,71 ± 0,19 | 13,85 ± 0,20 | 13,86 ± 0,23 | 13,75 ± 0,21 | **2,63 ± 0,21** | 13,97 ± 0,24 | 13,96 ± 0,24 |
-| Tinklas, abi kryptys (`network_ms`) | 13,53 ± 2,58 | 12,43 ± 1,95 | 12,46 ± 2,02 | 14,81 ± 2,51 | 11,43 ± 1,33 | 12,53 ± 2,50 | 12,11 ± 2,71 |
-| Šliuzas → pardavėjas (`merchant_ms`) | – | 26,55 ± 2,42 | 28,19 ± 3,57 | 25,35 ± 1,69 | 24,39 ± 0,65 | – | 24,23 ± 0,40 |
-| Pardavėjo kontrasignavimas įrenginyje (v2, CPU) | 13,14 ± 0,06 | – | – | – | – | 13,25 ± 0,07 | – |
-| TLS rankinis paspaudimas (tik pirma užklausa; n = 6 / 10) | – | – | 10,39 ± 0,42 | 9,84 ± 0,94 | 10,40 ± 0,32 | – | 10,14 ± 0,58 |
-| Šliuzas iki transliacijos (t3 − t2) | 685,8 ± 18,7 | 709,9 ± 22,9 | 707,3 ± 20,9 | 701,7 ± 23,1 | 697,3 ± 35,5 | 686,7 ± 27,2 | 693,3 ± 15,9 |
-| Grandinė (t4 − t3) | 206,0 ± 31,4 | 182,7 ± 32,8 | 192,2 ± 32,2 | 191,4 ± 32,7 | 205,9 ± 27,5 | 188,8 ± 32,9 | 212,4 ± 28,6 |
-| Kvito patikra įrenginyje (`t_receipt_verify_ms`) | – | – | – | 19,61 ± 0,14 | **1,95 ± 0,04** | – | 19,67 ± 0,13 |
-| Šliuzo kvito pasirašymas | E2 eilutėse neįrašomas | – | – | E3: 5,09 ± 0,06 (n = 200); E5: 4,84 | – | – | – |
+| Device signing (`signing_ms`) | 13,71 ± 0,19 | 13,85 ± 0,20 | 13,86 ± 0,23 | 13,75 ± 0,21 | **2,63 ± 0,21** | 13,97 ± 0,24 | 13,96 ± 0,24 |
+| Network, both directions (`network_ms`) | 13,53 ± 2,58 | 12,43 ± 1,95 | 12,46 ± 2,02 | 14,81 ± 2,51 | 11,43 ± 1,33 | 12,53 ± 2,50 | 12,11 ± 2,71 |
+| Gateway → merchant (`merchant_ms`) | – | 26,55 ± 2,42 | 28,19 ± 3,57 | 25,35 ± 1,69 | 24,39 ± 0,65 | – | 24,23 ± 0,40 |
+| Merchant countersigning on the device (v2, CPU) | 13,14 ± 0,06 | – | – | – | – | 13,25 ± 0,07 | – |
+| TLS handshake (first request only; n = 6 / 10) | – | – | 10,39 ± 0,42 | 9,84 ± 0,94 | 10,40 ± 0,32 | – | 10,14 ± 0,58 |
+| Gateway up to broadcast (t3 − t2) | 685,8 ± 18,7 | 709,9 ± 22,9 | 707,3 ± 20,9 | 701,7 ± 23,1 | 697,3 ± 35,5 | 686,7 ± 27,2 | 693,3 ± 15,9 |
+| Chain (t4 − t3) | 206,0 ± 31,4 | 182,7 ± 32,8 | 192,2 ± 32,2 | 191,4 ± 32,7 | 205,9 ± 27,5 | 188,8 ± 32,9 | 212,4 ± 28,6 |
+| Receipt check on the device (`t_receipt_verify_ms`) | – | – | – | 19,61 ± 0,14 | **1,95 ± 0,04** | – | 19,67 ± 0,13 |
+| Gateway receipt signing | not recorded in E2 rows | – | – | E3: 5,09 ± 0,06 (n = 200); E5: 4,84 | – | – | – |
 
-Šaltiniai: `experiments/analysis/v3_e2_components.csv`; šliuzo pasirašymas –
-`experiments/analysis/v3_e3_components.csv` ir `experiments/analysis/throughput_v3.json`.
-Komponentai skaičiuojami kiekvienas vienu laikrodžiu, todėl laikrodžių poslinkis į juos neįeina.
-`network_ms` = įrenginio ciklo laikas − šliuzo (t6 − t2). Tai liekana, todėl gali būti šiek tiek
-neigiama (min. −3,7 ms). `signing_ms` – monotoninis t1 − t0. Ankstesnėje `measurements.md` lentelėje
-naudotas sieninio laikrodžio skirtumas, kuris v3 variantams ≈ 0,3 ms didesnis (`docs/ai_errors.md` #26).
+Sources: `experiments/analysis/v3_e2_components.csv`; gateway signing –
+`experiments/analysis/v3_e3_components.csv` and `experiments/analysis/throughput_v3.json`.
+Each component is computed on a single clock, so clock offset does not enter it.
+`network_ms` = device round-trip time − gateway (t6 − t2). It is a residual, so it can be slightly
+negative (min. −3,7 ms). `signing_ms` – monotonic t1 − t0. The earlier `measurements.md` table
+used the wall-clock difference, which for the v3 variants is ≈ 0,3 ms larger (`docs/ai_errors.md` #26).
 
-**V3 + coincurve palyginti su V3 (kontroliuojamas WiFi):** pasirašymas −11,12 ms [−11,41; −10,83],
-p = 4·10⁻⁶⁰; kvito patikra −17,66 ms [−17,80; −17,51], p = 1·10⁻⁵⁷. Bendras vėlinimas nepakito
-statistiškai reikšmingai (−4,4 ms, p = 0,88). Tinklo komponentas skyrėsi −3,4 ms (p = 0,019); tai
-vienas iš daugelio komponentų testų, todėl laikoma atsitiktinumu.
+**V3 + coincurve compared with V3 (controlled WiFi):** signing −11,12 ms [−11,41; −10,83],
+p = 4·10⁻⁶⁰; receipt check −17,66 ms [−17,80; −17,51], p = 1·10⁻⁵⁷. Overall latency did not change
+statistically significantly (−4,4 ms, p = 0,88). The network component differed by −3,4 ms (p = 0,019); this
+is one of many component tests, so it is treated as chance.
 
-**Interpretacija.** Variantų skirtumai daug mažesni už pasikliautinuosius intervalus. Vėlinimą lemia
-šliuzo darbas iki transliacijos (≈ 0,7 s; daugiausia RPC) ir grandinė (≈ 0,2 s). **Hipotezė „pilnas v3
-prideda +20–40 ms“ nei patvirtinta, nei atmesta:** V0 → V3 skirtumo 95 % PI [−61,5; +40,5] ms apima ir
-0, ir +20–40 ms. Su n = 30 ir SD ≈ 90–100 ms tokio dydžio efektas neišskiriamas. Komponentų lygmeniu v3
-prideda pardavėjo kelionę (≈ 25 ms šliuzo kelyje) ir šliuzo kvito pasirašymą (≈ 5 ms), bet atima v2
-kontrasignavimą įrenginyje (13,1 ms). Kvito patikra (19,6 ms) atliekama po t4, todėl ji įeina tik į
-„+ t_receipt_verify_ms“. **Hipotezė „TLS su keep-alive < 1 ms vienam kvitui, rankinis paspaudimas tik
-pirmai užklausai“ patvirtinta tiek, kiek leidžia skiriamoji geba:** V1 → V2 tinklo skirtumas +0,03 ms
-[−2,72; +2,77]; rankinis paspaudimas (≈ 10 ms) vyksta prieš pirmą kvitą, atskirame bandomajame
-prisijungime.
+**Interpretation.** The differences between variants are much smaller than the confidence intervals. Latency is set by
+the gateway's work up to broadcast (≈ 0,7 s; mostly RPC) and the chain (≈ 0,2 s). **Hypothesis “full v3
+adds +20–40 ms” neither confirmed nor rejected:** the 95 % CI of the V0 → V3 difference, [−61,5; +40,5] ms, contains both
+0 and +20–40 ms. With n = 30 and SD ≈ 90–100 ms an effect of that size cannot be resolved. At the component level v3
+adds the merchant round trip (≈ 25 ms on the gateway path) and gateway receipt signing (≈ 5 ms), but removes the v2
+countersigning on the device (13,1 ms). The receipt check (19,6 ms) is done after t4, so it enters only
+“+ t_receipt_verify_ms”. **Hypothesis “TLS with keep-alive < 1 ms per voucher, handshake only
+on the first request” confirmed as far as the resolution allows:** the V1 → V2 network difference is +0,03 ms
+[−2,72; +2,77]; the handshake (≈ 10 ms) happens before the first voucher, in a separate trial
+connection.
 
-### E2 papildomai – numatytojo WiFi patikra ir pirmojo kvito klaidingi atmetimai
+### E2 additionally – check of the default WiFi and false refusals of the first voucher
 
-**Lentelė E2-4. Tinklo komponento (`network_ms`) pasiskirstymas, ms**
+**Table E2-4. Distribution of the network component (`network_ms`), ms**
 
-| WiFi | Variantas | Imtis | n | Mediana | p90 | Maks. | Šuoliai > 100 ms |
+| WiFi | Variant | Sample | n | Median | p90 | Max. | Spikes > 100 ms |
 |---|---|---|---|---|---|---|---|
-| kontrol. (taupymas `disable`) | V0 | visi | 30 | 12,4 | 22,8 | 30,7 | 0 |
-| kontrol. | V3 | visi | 30 | 13,7 | 24,1 | 26,2 | 0 |
-| numat. (taupymas `enable`) | V0 | visi | 30 | 12,6 | 22,7 | 24,9 | 0 |
-| numat. | V3 | visi | 30 | 12,8 | 20,4 | 26,7 | 0 |
-| numat. | V0 | pirmi kvitai | 10 | 13,8 | 19,5 | 22,6 | 0 |
-| numat. | V3 | pirmi kvitai | 10 | 7,8 | 12,0 | 20,2 | 0 |
-| *results-v1, numat. (2026-10-14)* | *v1* | *visi* | *30* | *17,8* | *437,1* | *518,4* | *11* |
+| contr. (power saving `disable`) | V0 | all | 30 | 12,4 | 22,8 | 30,7 | 0 |
+| contr. | V3 | all | 30 | 13,7 | 24,1 | 26,2 | 0 |
+| default (power saving `enable`) | V0 | all | 30 | 12,6 | 22,7 | 24,9 | 0 |
+| default | V3 | all | 30 | 12,8 | 20,4 | 26,7 | 0 |
+| default | V0 | first vouchers | 10 | 13,8 | 19,5 | 22,6 | 0 |
+| default | V3 | first vouchers | 10 | 7,8 | 12,0 | 20,2 | 0 |
+| *results-v1, default (2026-10-14)* | *v1* | *all* | *30* | *17,8* | *437,1* | *518,4* | *11* |
 
-Šaltiniai: `experiments/analysis/v3_e2_network.csv`. Paskutinė eilutė apskaičiuota iš
-`experiments/results/m5_base-sepolia_wifi_20261014T150030Z-880a87.csv`; jo vidurkis 145,7 ms yra
+Sources: `experiments/analysis/v3_e2_network.csv`. The last row is computed from
+`experiments/results/m5_base-sepolia_wifi_20261014T150030Z-880a87.csv`; its mean, 145,7 ms, is in
 `experiments/analysis/summary.csv`.
 
-**Lentelė E2-5. Klaidingi `meter_mismatch` atmetimai sąžiningiems kvitams**
+**Table E2-5. False `meter_mismatch` refusals of honest vouchers**
 
-| WiFi | Variantai su pardavėjo skaitikliu | Pirmas sesijos kvitas | 95 % viršutinė riba (vienpusė, Clopper–Pearson) | Vėlesni kvitai | 95 % viršutinė riba |
+| WiFi | Variants with the merchant meter | First voucher of a session | 95 % upper bound (one-sided, Clopper–Pearson) | Later vouchers | 95 % upper bound |
 |---|---|---|---|---|---|
-| kontrol. | V1, V2, V3, V3cc (kiekvienas) | 0/6 | 39,3 % | 0/24 | 11,7 % |
-| kontrol. | V1+V2+V3+V3cc kartu | 0/24 | 11,7 % | 0/96 | 3,1 % |
-| numat. | V3 | **0/10** | **25,9 %** | 0/20 | 13,9 % |
+| contr. | V1, V2, V3, V3cc (each) | 0/6 | 39,3 % | 0/24 | 11,7 % |
+| contr. | V1+V2+V3+V3cc together | 0/24 | 11,7 % | 0/96 | 3,1 % |
+| default | V3 | **0/10** | **25,9 %** | 0/20 | 13,9 % |
 
-Šaltinis: `experiments/analysis/v3_e2_first_voucher.csv` (ten ir dvipusės 95 % ribos). V0 neįtrauktas:
-jame nėra pardavėjo skaitiklio, todėl jo 0/n nieko nerodo.
+Source: `experiments/analysis/v3_e2_first_voucher.csv` (which also holds the two-sided 95 % bounds). V0 is not included:
+it has no merchant meter, so its 0/n shows nothing.
 
-**Ar pirmojo kvito testas buvo veikiamas šuolių? Ne.** Visose 60 numatytojo WiFi eilučių nebuvo nė
-vieno tinklo šuolio > 100 ms (maks. 26,7 ms). Dešimties V3 pirmųjų kvitų maksimumas – 20,2 ms. Todėl
-0/10 rodo tik tai, kad be šuolių klaidingų atmetimų nebuvo (≤ 25,9 % su 95 % tikimybe). **Šis
-rezultatas nepatvirtina, kad 0,25 s laiko leidimas atlaiko 187–518 ms pabudimo šuolius**, kurie buvo
-matyti results-v1 numatytojoje konfigūracijoje (11/30 > 100 ms). Galimos priežastys, kodėl šuolių
-nebuvo; jos netikrintos:
-(1) results-v1 „numatytoji“ konfigūracija turėjo ir `ondemand` reguliatorių, o šiandien buvo
+**Was the first-voucher test exposed to spikes? No.** In all 60 default-WiFi rows there was not a single
+network spike > 100 ms (max. 26,7 ms). The maximum of the ten V3 first vouchers is 20,2 ms. So
+0/10 shows only that without spikes there were no false refusals (≤ 25,9 % with 95 % probability). **This
+result does not confirm that the 0,25 s timing allowance withstands the 187–518 ms wake-up spikes** that were
+seen in the results-v1 default configuration (11/30 > 100 ms). Possible reasons why there were no spikes;
+they were not tested:
+(1) the results-v1 “default” configuration also had the `ondemand` governor, whereas today it was
 `performance`;
-(2) įrenginys prieš pirmą kvitą kviečia `GET /channel`, kuris pažadina radiją;
-(3) kitos maršrutizatoriaus ar ryšio sąlygos.
-Pirmąją priežastį patikrino papildoma sesija (žemiau).
+(2) before the first voucher the device calls `GET /channel`, which wakes the radio;
+(3) other router or link conditions.
+The first reason was tested by an additional session (below).
 
-**Lentelė E2-6. Tikrai numatytoji Pi konfigūracija: energijos taupymas įjungtas IR `ondemand`
-reguliatorius (V3, n = 30, partijos po 3, naujas kanalas, 2026-12-01 20:57–21:00 UTC)**
+**Table E2-6. Truly default Pi configuration: power saving on AND the `ondemand`
+governor (V3, n = 30, batches of 3, new channel, 2026-12-01 20:57–21:00 UTC)**
 
-| Dydis | Kontrol. V3 | Tikrai numat. V3 | Skirtumas (Welch, 95 % PI) | p |
+| Quantity | Contr. V3 | Truly default V3 | Difference (Welch, 95 % CI) | p |
 |---|---|---|---|---|
-| latency_ms | 921,8 ± 34,6 | 950,0 ± 43,6 (mediana 942,4, maks. 1 338,8) | +28,3 [−26,3; +82,8] | 0,30 |
-| latency_ms + kvito patikra | 941,4 ± 34,6 | 982,2 ± 45,9 | – | – |
-| Įrenginio pasirašymas, ms | 13,75 ± 0,21 | **18,77 ± 3,58** (maks. 39,0) | +5,0 [+1,4; +8,6] | 0,008 |
-| Kvito patikra įrenginyje, ms | 19,60 ± 0,14 | **32,20 ± 6,33** (maks. 58,5) | +12,6 [+6,3; +18,9] | 0,0003 |
-| network_ms: mediana / p90 / maks. | 13,7 / 24,1 / 26,2 | 14,3 / 17,5 / 21,3 | −1,1 [−3,9; +1,6] (vidurkiai) | 0,42 |
-| Šuoliai > 100 ms (visi / pirmi kvitai) | 0/30 / 0/6 | **0/30 / 0/10** | – | – |
-| Klaidingi `meter_mismatch`: pirmi / vėlesni | 0/6 / 0/24 | **0/10** (95 % riba 25,9 %) / 0/20 (13,9 %) | – | – |
+| latency_ms | 921,8 ± 34,6 | 950,0 ± 43,6 (median 942,4, max. 1 338,8) | +28,3 [−26,3; +82,8] | 0,30 |
+| latency_ms + receipt check | 941,4 ± 34,6 | 982,2 ± 45,9 | – | – |
+| Device signing, ms | 13,75 ± 0,21 | **18,77 ± 3,58** (max. 39,0) | +5,0 [+1,4; +8,6] | 0,008 |
+| Receipt check on the device, ms | 19,60 ± 0,14 | **32,20 ± 6,33** (max. 58,5) | +12,6 [+6,3; +18,9] | 0,0003 |
+| network_ms: median / p90 / max. | 13,7 / 24,1 / 26,2 | 14,3 / 17,5 / 21,3 | −1,1 [−3,9; +1,6] (means) | 0,42 |
+| Spikes > 100 ms (all / first vouchers) | 0/30 / 0/6 | **0/30 / 0/10** | – | – |
+| False `meter_mismatch`: first / later | 0/6 / 0/24 | **0/10** (95 % bound 25,9 %) / 0/20 (13,9 %) | – | – |
 
-Šaltiniai: `experiments/results/e2_truedefault_V3_20261201T205743Z-658765.csv` (stulpelyje `wifi_setting`
-įrašyta `default`; visose 30 eilučių `wifiPowersave = enable`, `cpuGovernor = ondemand`; `ondemand` yra
-numatytasis po Pi persikrovimo 20:50:57 UTC, 6 min. prieš sesiją);
+Sources: `experiments/results/e2_truedefault_V3_20261201T205743Z-658765.csv` (the column `wifi_setting`
+records `default`; in all 30 rows `wifiPowersave = enable`, `cpuGovernor = ondemand`; `ondemand` is
+the default after the Pi reboot at 20:50:57 UTC, 6 min. before the session);
 `experiments/analysis/v3_e2_latency.csv`, `v3_e2_components.csv`, `v3_e2_network.csv`,
-`v3_e2_first_voucher.csv`, `v3_e2_welch.csv` (eilutės `truedefault`).
+`v3_e2_first_voucher.csv`, `v3_e2_welch.csv` (rows `truedefault`).
 
-**Interpretacija.** `ondemand` reguliatorius atkuria results-v1 CPU efektą: pasirašymas lėtėja ir
-išsibarsto, kaip results-v1 numatytojoje sesijoje (30,8 ms). Tinklo šuolių vis tiek nėra. Todėl
-results-v1 11/30 šuolių **nepaaiškinami vien energijos taupymu ir reguliatoriumi**. Lieka
-netikrintos priežastys: `GET /channel` pažadina radiją prieš pirmą kvitą; kitos maršrutizatoriaus ar
-5 GHz ryšio sąlygos; tos dienos aplinka. Pirmo kvito testas ir šioje sesijoje šuolių nepatyrė, todėl
-0/10 vėl rodo tik ≤ 25,9 % be šuolių. Laikrodis: Pi − PC +580 ms (PC laikrodis vėl nutolo nuo NTP).
-`latency_ms` ir komponentai matuojami vienu laikrodžiu, todėl tai jų neveikia.
+**Interpretation.** The `ondemand` governor reproduces the results-v1 CPU effect: signing slows down and
+spreads out, as in the results-v1 default session (30,8 ms). There are still no network spikes. So
+the results-v1 11/30 spikes **are not explained by power saving and the governor alone**. The remaining
+untested causes: `GET /channel` wakes the radio before the first voucher; other router or
+5 GHz link conditions; that day's environment. The first-voucher test met no spikes in this session either, so
+0/10 again shows only ≤ 25,9 % without spikes. Clock: Pi − PC +580 ms (the PC clock drifted away from NTP again).
+`latency_ms` and the components are measured on a single clock, so this does not affect them.
 
-**Lentelė E2-7. Dirbtinis pirmos užklausos vėlinimas (`tc netem` Pi `wlan0` išeinančiam srautui, tik
-pirmam sesijos kvitui; V3, laikymo kelias, 3 kvitai po 2 s; kiekvienas bandymas – atskiras kanalas,
-kurio pardavėjas po paleidimo iš naujo dar nematė; 2026-12-01 21:31–21:42 UTC)**
+**Table E2-7. Artificial first-request delay (`tc netem` on outgoing traffic of the Pi's `wlan0`, only
+for the first voucher of a session; V3, hold path, 3 vouchers 2 s apart; each trial a separate channel
+that the merchant had not yet seen since its restart; 2026-12-01 21:31–21:42 UTC)**
 
-| Vėlinimas | Atmesta (`meter_mismatch`) | Tiksli 95 % PI | Pirmo kvito ciklo laikas, mediana |
+| Delay | Refused (`meter_mismatch`) | Exact 95 % CI | First-voucher round-trip time, median |
 |---|---|---|---|
 | 0 ms | 0/10 | 0–31 % | 91 ms |
 | 100 ms | 0/10 | 0–31 % | 352 ms |
@@ -269,457 +269,305 @@ kurio pardavėjas po paleidimo iš naujo dar nematė; 2026-12-01 21:31–21:42 U
 | 300 ms | **8/10** | 44–97 % | 866 ms |
 | 500 ms | **10/10** | 69–100 % | 1 265 ms |
 
-Šaltiniai: `experiments/results/e2_delay_fresh_20261201T213145Z.csv`, `e2_delay_fresh_20261201T214007Z.csv`;
-santrauka `experiments/analysis/v3_e2_delay.csv`; atmetimų skaičiai `v3_e2_delay_refusals.csv`.
+Sources: `experiments/results/e2_delay_fresh_20261201T213145Z.csv`, `e2_delay_fresh_20261201T214007Z.csv`;
+summary `experiments/analysis/v3_e2_delay.csv`; refusal counts `v3_e2_delay_refusals.csv`.
 
-**Interpretacija.**
-- **Riba ≈ 0,3 s.** Atmetimai prasideda ties 275 ms (1/3), o nuo 300 ms dažniausi (8/10). Tai atitinka
-  dizainą: antram kvitui leidimas yra 3,66 Wh + 1,1 % sesijos energijos ≈ 4,37 Wh. Didžiausiu leistinu
-  greičiu (14,66 Wh/s) tai ≈ 0,30 s. Atmetimų metu trūkumas buvo 4 475–4 624 mWh, o leista 4 364–4 372.
-  Arti ribos baigtį lemia matuoklių ±0,5 % paklaida.
-- **Atmetama visada ANTRAS kvitas.** Pirmasis sutampa, nes pardavėjas pradeda langą vienu tiku prieš
-  gautą užklausą. Todėl E2 metrika „pirmo kvito atmetimai“ (`run == 1`) šio efekto **negalėjo
-  pagauti**. Teisinga metrika – sesijos lygmens atmetimai. E2 išvada vis tiek galioja: E2 nebuvo
-  atmetimų nė viename kvite (E2-5, E2-6).
-- **Svarbi tik vėlinimo kryptis Pi → šliuzas → pardavėjas** (įrenginio išsiuntimas ar šliuzo darbas prieš
-  pardavėjo užklausą, kaip #16). Atsakymo kelio vėlinimas lango neperkelia. results-v1 šuoliai buvo
-  atsakymo kelyje (šliuzas → Pi; prieigos taškas buferizavo atsakymą snaudžiančiam radijui), o šiandieniniai
-  ping šuoliai siekė 106–177 ms. Todėl energijos taupymo šuoliai, kokie išmatuoti, mažai tikėtina sukeltų
-  klaidingus atmetimus. Juos sukeltų ≥ 0,3 s įrenginio išsiuntimo ar šliuzo vėlavimas sesijos pradžioje.
+**Interpretation.**
+- **Threshold ≈ 0,3 s.** Refusals begin at 275 ms (1/3), and from 300 ms they are the majority (8/10). This matches the
+  design: for the second voucher the allowance is 3,66 Wh + 1,1 % of the session energy ≈ 4,37 Wh. At the maximum permitted
+  rate (14,66 Wh/s) that is ≈ 0,30 s. In the refusals the shortfall was 4 475–4 624 mWh, while 4 364–4 372 was allowed.
+  Near the threshold the outcome is decided by the meters' ±0,5 % error.
+- **It is always the SECOND voucher that is refused.** The first one matches, because the merchant starts the window one tick before
+  the request it received. So the E2 metric “first-voucher refusals” (`run == 1`) **could not
+  catch** this effect. The correct metric is session-level refusals. The E2 conclusion still stands: in E2 there were
+  no refusals of any voucher (E2-5, E2-6).
+- **Only delay in the direction Pi → gateway → merchant matters** (the device's send or gateway work before
+  the merchant request, as in #16). Delay on the response path does not shift the window. The results-v1 spikes were
+  on the response path (gateway → Pi; the access point buffered the response for a dozing radio), and today's
+  ping spikes reached 106–177 ms. So power-saving spikes of the size measured are unlikely to cause
+  false refusals. They would be caused by a ≥ 0,3 s delay of the device's send or of the gateway at the start of a session.
 
-**Lentelė E2-8. Tas pats 300 ms vėlinimas 10 sesijų iš eilės VIENAME („pasenusiame“) kanale**
+**Table E2-8. The same 300 ms delay over 10 consecutive sessions on ONE (“aged”) channel**
 
-| Sesijos | Rezultatas | Trūkumas / leidimas (mWh) |
+| Sessions | Result | Shortfall / allowance (mWh) |
 |---|---|---|
-| 1–6 | priimta (visi 3 kvitai) | – |
-| 7–10 | atmesta antru kvitu | 28 770–29 395 / 27 220–28 131 |
+| 1–6 | accepted (all 3 vouchers) | – |
+| 7–10 | refused at the second voucher | 28 770–29 395 / 27 220–28 131 |
 
-Šaltiniai: `experiments/results/e2_delay_aged_20261201T214148Z.csv`, `experiments/analysis/v3_e2_delay_aged.csv`.
-Kanalas `0x6AEf…4E97`; pardavėjo kanalo suma ≈ 2,1 kWh.
+Sources: `experiments/results/e2_delay_aged_20261201T214148Z.csv`, `experiments/analysis/v3_e2_delay_aged.csv`.
+Channel `0x6AEf…4E97`; the merchant's channel total ≈ 2,1 kWh.
 
-Pasenusiame kanale leidimas didesnis (1,1 % kanalo sumos), todėl pirmos 6 sesijos praėjo. Tačiau
-kiekviena priimta vėluojanti sesija palieka ≈ 4,5 Wh trūkumo kanalo sumoje (tai #15 dizainas: lyginamos
-kanalo sumos). Tuo tarpu trumpa 3 kvitų sesija leidimą padidina tik ≈ 0,3 Wh. Po 6 sesijų sukauptas
-sąžiningas trūkumas viršijo leidimą, ir kanalas ėmė atmesti sąžiningus kvitus. Atmestas kvitas
-neįrašomas, todėl trūkumas lieka, o leidimas auga tik ≈ 0,3 Wh per sesiją. Tikrame įkrovime sesijos
-trunka minutes ir leidimas auga daug greičiau, tačiau dizainas **neatleidžia** laiko klaidų – jos kaupiasi.
+On an aged channel the allowance is larger (1,1 % of the channel total), so the first 6 sessions passed. However,
+each accepted delayed session leaves a shortfall of ≈ 4,5 Wh in the channel total (this is the #15 design: channel
+totals are compared). Meanwhile a short 3-voucher session raises the allowance by only ≈ 0,3 Wh. After 6 sessions the accumulated
+honest shortfall exceeded the allowance, and the channel started refusing honest vouchers. A refused voucher
+is not recorded, so the shortfall remains, while the allowance grows by only ≈ 0,3 Wh per session. In real charging sessions
+last minutes and the allowance grows much faster, but the design **does not forgive** timing errors – they accumulate.
 
-### E3 – kanalo režimas, 200 tikų
+### E3 – channel mode, 200 ticks
 
-| | v3 (laikymo kelias: TLS, pardavėjas, kvitai) | v2 bazė (kvitai lieka įrenginyje) |
+| | v3 (hold path: TLS, merchant, receipts) | v2 baseline (vouchers stay on the device) |
 |---|---|---|
-| Pasirašymas, ms | 13,66 ± 0,03 (n = 200) | 13,6 vienam tikui |
-| Ciklo laikas įrenginys → šliuzas, ms | 49,31 ± 0,57 (mediana 48,50, maks. 94,04) | – (tinklo nėra) |
-| Šliuzas → pardavėjas, ms | 24,04 ± 0,16 | – |
-| Šliuzo kvito pasirašymas, ms | 5,09 ± 0,06 | – |
-| Kvito patikra įrenginyje, ms | 19,77 ± 0,05 | – |
-| Atmesta | 0/200 | – |
-| `close()` dujos / visas mokestis, wei | 127 563 / 1 402 613 148 889 | 168 626 / 1 443 593 857 903 |
-| Dujos vienam tikui (palyginti su 200 × settle) | 637,8 (117,6× mažiau) | 843,1 (89,0× mažiau) |
+| Signing, ms | 13,66 ± 0,03 (n = 200) | 13,6 per tick |
+| Round-trip time device → gateway, ms | 49,31 ± 0,57 (median 48,50, max. 94,04) | – (no network) |
+| Gateway → merchant, ms | 24,04 ± 0,16 | – |
+| Gateway receipt signing, ms | 5,09 ± 0,06 | – |
+| Receipt check on the device, ms | 19,77 ± 0,05 | – |
+| Refused | 0/200 | – |
+| `close()` gas / total fee, wei | 127 563 / 1 402 613 148 889 | 168 626 / 1 443 593 857 903 |
+| Gas per tick (compared with 200 × settle) | 637,8 (117,6× less) | 843,1 (89,0× less) |
 
-Šaltiniai: `experiments/analysis/v3_e3_components.csv`; `experiments/results/e3_v3_20261201T143539Z.csv`,
-`.log`; `experiments/results/e3_v2_20261201T144256Z.log`; santrauka `docs/measurements.md`.
+Sources: `experiments/analysis/v3_e3_components.csv`; `experiments/results/e3_v3_20261201T143539Z.csv`,
+`.log`; `experiments/results/e3_v2_20261201T144256Z.log`; summary in `docs/measurements.md`.
 
-Įrenginio laikas vienam tikui išauga nuo ≈ 13,6 ms iki ≈ 82,7 ms. Tai vidurkių suma: 13,66 + 49,31 +
-19,77. Tai ≈ 6 kartus daugiau, bet vis tiek ≪ 2 s tiko. **Hipotezė „didelis santykinis pokytis,
-absoliutus – dešimtys ms ≪ 2 s“ patvirtinta.** Iš ≈ 69 ms prieaugio ≈ 24 ms (≈ 35 %) tenka pardavėjo
-kelionei ir ≈ 20 ms (≈ 29 %) – gryno Python kvito patikrai.
+The device time per tick grows from ≈ 13,6 ms to ≈ 82,7 ms. This is the sum of the means: 13,66 + 49,31 +
+19,77. That is ≈ 6 times more, but still ≪ the 2 s tick. **Hypothesis “large relative change,
+absolute change – tens of ms ≪ 2 s” confirmed.** Of the ≈ 69 ms increase, ≈ 24 ms (≈ 35 %) is the merchant
+round trip and ≈ 20 ms (≈ 29 %) the pure-Python receipt check.
 
-### E4 – saugumo atakos (per didelio kiekio deklaravimas)
+### E4 – security attacks (declaring an excessive quantity)
 
-**Lentelė E4-1. Lokalus tyrimas (anvil, simuliuotas laikrodis, 2 s tikai, naujas kanalas kiekvienam
-bandymui, 5 pakartojimai; visi 5 sutapo)**
+**Table E4-1. Local study (anvil, simulated clock, 2 s ticks, a new channel for each
+trial, 5 repetitions; all 5 agreed)**
 
-| Dydis | Anksti (3-ias kvitas, ≈ 83 Wh) | Vėlai (50-as kvitas, ≈ 1,4 kWh) |
+| Size | Early (3rd voucher, ≈ 83 Wh) | Late (50th voucher, ≈ 1,4 kWh) |
 |---|---|---|
-| +0,5 % | priimta | priimta |
-| +1 % | priimta | priimta |
-| +2 % | priimta | pardavėjas |
-| +5 % | priimta | pardavėjas |
-| +8 % | pardavėjas | šliuzas |
-| +15 % | pardavėjas | šliuzas |
-| +30 % | šliuzas | šliuzas |
-| +100 % | šliuzas | šliuzas |
+| +0,5 % | accepted | accepted |
+| +1 % | accepted | accepted |
+| +2 % | accepted | merchant |
+| +5 % | accepted | merchant |
+| +8 % | merchant | gateway |
+| +15 % | merchant | gateway |
+| +30 % | gateway | gateway |
+| +100 % | gateway | gateway |
 
-Šaltinis: `experiments/results/e4_local_20261201T141819Z.csv`.
+Source: `experiments/results/e4_local_20261201T141819Z.csv`.
 
-**Lentelė E4-2. Gyvas tyrimas, naujas kanalas KIEKVIENAM bandymui (Base Sepolia, Pi, laikymo kelias,
-3 pakartojimai, atsitiktinė tvarka)**
+**Table E4-2. Live study, a new channel for EACH trial (Base Sepolia, Pi, hold path,
+3 repetitions, random order)**
 
-| Dydis | Anksti (3-ias kvitas, ≈ 43 Wh) | Vėlai (50-as kvitas, ≈ 0,41 kWh) |
+| Size | Early (3rd voucher, ≈ 43 Wh) | Late (50th voucher, ≈ 0,41 kWh) |
 |---|---|---|
-| +2 % | priimta ×3 | priimta ×2, pardavėjas ×1 |
-| +8 % | priimta ×3 | šliuzas ×2, pardavėjas ×1 |
-| +30 % | pardavėjas ×3 | šliuzas ×3 |
+| +2 % | accepted ×3 | accepted ×2, merchant ×1 |
+| +8 % | accepted ×3 | gateway ×2, merchant ×1 |
+| +30 % | merchant ×3 | gateway ×3 |
 
-Šaltiniai: `experiments/results/e4_livefresh_20261201T153047Z.csv`, santrauka
-`experiments/analysis/v3_e4_live_fresh.csv`; kanalai ir jų atidarymo tx –
-`experiments/results/e4_fresh_channels.json`. Po bandymų visų 18 kanalų `paid = 0` ir `nonce = 0`
-grandinėje: jokia transakcija nesiųsta.
+Sources: `experiments/results/e4_livefresh_20261201T153047Z.csv`, summary
+`experiments/analysis/v3_e4_live_fresh.csv`; the channels and their opening tx –
+`experiments/results/e4_fresh_channels.json`. After the trials all 18 channels have `paid = 0` and `nonce = 0`
+on chain: no transaction was sent.
 
-Gyvi kvitai siųsti kas 0,5 s, todėl „anksti“ ir „vėlai“ atitinka mažesnę energiją nei lokaliai.
-Dėl to +8 % anksti (≈ 3,4 Wh) telpa į pardavėjo ≈ 4,1 Wh leidimą ir yra priimamas, nors lokaliai
-(83 Wh) atmetamas. +2 % vėlai yra ties riba: atmesta, kai skirtumas +8 543 mWh, o leidžiama ±8 194.
-+8 % vėlai atmeta abu sluoksniai; kuris atsako pirmas, priklauso nuo kelių procentų kibiro atsargos.
-Gyvai atmetimo sluoksniai sutampa su lokaliais, kai energijos taškas tas pats. Lokalaus tyrimo
-dėsningumas („mažas perteklius telpa į leidimą, vidutinį sustabdo pardavėjas, didelį – šliuzas“)
-patvirtintas.
+Live vouchers were sent every 0,5 s, so “early” and “late” correspond to less energy than locally.
+Hence +8 % early (≈ 3,4 Wh) fits within the merchant's ≈ 4,1 Wh allowance and is accepted, although locally
+(83 Wh) it is refused. +2 % late is at the threshold: refused when the difference was +8 543 mWh, while ±8 194 is allowed.
++8 % late is refused by both layers; which answers first depends on a few percent of bucket headroom.
+Live, the refusing layers match the local ones when the energy point is the same. The local study's
+pattern (“a small excess fits within the allowance, a medium one is stopped by the merchant, a large one by the gateway”)
+is confirmed.
 
-**Lentelė E4-3. Pirmasis gyvas tyrimas – PRIKLAUSO NUO TVARKOS, palyginti langelių negalima
+**Table E4-3. The first live study – ORDER-DEPENDENT, the cells cannot be compared
 (`docs/ai_errors.md` #23)**
 
-| Dydis | Anksti | Vėlai |
+| Size | Early | Late |
 |---|---|---|
-| +2 % | priimta ×3 | priimta ×3 |
-| +8 % | priimta ×3 | priimta ×1, pardavėjas ×2 |
-| +30 % | pardavėjas ×3 | pardavėjas ×3 |
+| +2 % | accepted ×3 | accepted ×3 |
+| +8 % | accepted ×3 | accepted ×1, merchant ×2 |
+| +30 % | merchant ×3 | merchant ×3 |
 
-Šaltinis: `experiments/results/e4_live_20261201T151211Z.csv`. Visi 18 bandymų vyko viename „pasenusiame“
-kanale (≈ 6,8 kWh po E2), didėjančia tvarka. Pardavėjas lygina kanalo sumas, todėl priimti pertekliai
-kaupėsi ir naudojo bendrą ≈ 78–97 k mWh leidimą. Šis tyrimas rodo tik, kad pasenusiame kanale suminis
-priimtas perteklius ribojamas kanalo lygio leidimu. Šliuzas nieko neatmetė, nes pasenusio kanalo
-kibiras buvo pilnas.
+Source: `experiments/results/e4_live_20261201T151211Z.csv`. All 18 trials ran on one “aged”
+channel (≈ 6,8 kWh after E2), in increasing order. The merchant compares channel totals, so the accepted excesses
+accumulated and used a shared ≈ 78–97 k mWh allowance. This study shows only that on an aged channel the total
+accepted excess is bounded by the channel-level allowance. The gateway refused nothing, because the aged channel's
+bucket was full.
 
-### E5 – šliuzo pralaidumas (vienas branduolys, N = 1000, be grandinės)
+### E5 – gateway throughput (single core, N = 1000, no chain)
 
-| Žingsnis | ms vienam kvitui |
+| Step | ms per voucher |
 |---|---|
-| įrenginio parašo patikra | 6,007 |
-| politika (F2) | 0,117 |
-| pardavėjo parašo patikra | 5,979 |
-| šliuzo kontrasignavimas | 4,851 |
-| kodavimas | 0,866 |
-| kvito pasirašymas (F5) | 4,840 |
-| **bazė (v2 kelias)** | **17,704 (56 kvitai/s)** |
-| **šliuzas v3** | **22,661 (44 kvitai/s)** |
-| (pardavėjo kontrasignavimo CPU, vykdoma Pi) | 4,970 |
+| device signature check | 6,007 |
+| policy (F2) | 0,117 |
+| merchant signature check | 5,979 |
+| gateway countersigning | 4,851 |
+| encoding | 0,866 |
+| receipt signing (F5) | 4,840 |
+| **baseline (v2 path)** | **17,704 (56 vouchers/s)** |
+| **gateway v3** | **22,661 (44 vouchers/s)** |
+| (merchant countersigning CPU, runs on the Pi) | 4,970 |
 
-Šaltiniai: `experiments/analysis/throughput_v3.json`, `throughput_gateway_v3.csv`. v2 rezultatas
-(`throughput_gateway.csv`, 2026-10-15): 19,00 ms, 53 kvitai/s.
+Sources: `experiments/analysis/throughput_v3.json`, `throughput_gateway_v3.csv`. v2 result
+(`throughput_gateway.csv`, 2026-10-15): 19,00 ms, 53 vouchers/s.
 
-v3 prideda +4,96 ms vienam kvitui (+28 %): 56 → 44 kvitai/s, −21,9 %. **Hipotezė „≈ +5 ms, ≈ −20 %
-kvitų/s“ patvirtinta.** Pardavėjo kelionė (≈ 24 ms tinklu) yra laukimas, ne šliuzo CPU, todėl į šį
-skaičių neįeina. Praktinė riba lieka RPC: ≈ 0,7 s šliuzo kelyje, E2-3.
+v3 adds +4,96 ms per voucher (+28 %): 56 → 44 vouchers/s, −21,9 %. **Hypothesis “≈ +5 ms, ≈ −20 %
+vouchers/s” confirmed.** The merchant round trip (≈ 24 ms over the network) is waiting, not gateway CPU, so it is not in this
+figure. The practical limit remains the RPC: ≈ 0,7 s on the gateway path, E2-3.
 
-### E6 – profiliai: neatlikta
+### E6 – profiles: not done
 
-F6 neįgyvendinta, todėl `toll`, `sensor_data` ir `agent_compute` sesijų Base Sepolia tinkle nėra.
-Hipotezė „visų profilių dujos sutampa su `ev_charging`“ netikrinta. Analitiškai: sutartis ir `Voucher`
-struktūra profiliams nekinta, todėl `settle` dujos turėtų skirtis tik calldata baitais. Tai prognozė,
-ne rezultatas.
+F6 was not implemented, so there are no `toll`, `sensor_data` or `agent_compute` sessions on Base Sepolia.
+The hypothesis “gas for all profiles matches `ev_charging`” was not tested. Analytically: the contract and the `Voucher`
+structure do not change across profiles, so `settle` gas should differ only by calldata bytes. This is a forecast,
+not a result.
 
-### E7 – pardavėjas kitame įrenginyje: neatlikta
+### E7 – merchant on another device: not done
 
-Antro įrenginio (ne šliuzo PC) nebuvo. Visuose matavimuose `merchant_location = pi_separate_process`.
+There was no second device (other than the gateway PC). In all measurements `merchant_location = pi_separate_process`.
 
 ---
 
-## 4. Atnaujinta saugumo lentelė (kaip 28 lentelė)
+## 4. Updated security table
 
-| # | Atvejis | Testas / bandymas | Kur atmetama | Priežastis / rezultatas | Gyvai? |
+| # | Case | Test / trial | Where refused | Reason / result | Live? |
 |---|---|---|---|---|---|
-| a | Pavogtas Pi su įrenginio ir pardavėjo raktais pasirašo kvitą visam užstatui | `test_stolenPiCannotRedirectFunds` (`contracts/test/Payout.t.sol`) | sutartis | lėšos patenka tik į `payout`; užpuolikas negauna nieko. v3 pardavėjo rakto Pi įrenginio programoje nėra (F3) | lokaliai; diegimo patikra v3-S2 |
-| b | Bandymas pakeisti `payout` | `test_noFunctionCanChangePayout`, `test_setterCallReverts`, `test_funderCannotSubstituteItsOwnPayout`, `test_consentSignedByNonMerchantReverts`, `test_expiredConsentReverts`, `test_consentForAnotherDeploymentReverts`, `test_consentFromAnotherChainReverts` | sutartis | keitimo funkcijos nėra; `open()` be galiojančio pardavėjo sutikimo revertuoja | lokaliai |
-| c | Neįtikėtinas kiekis | `test_implausible_rate`, `test_forged_far_apart_timestamps_are_rejected` (`gateway/test_policy.py`); E4 | šliuzas | `implausible_rate` (HTTP 422, tx nesiunčiama) | **taip**: v3-S1 (30 min. energija); E4-2 (+30 % vėlai 3/3, +8 % vėlai 2/3) |
-| d | `serviceRef` neatitinka laukų | `test_serviceRef_mismatch` (šliuzas), `test_serviceRef_must_match_the_fields` (pardavėjas) | šliuzas (ir pardavėjas) | `serviceRef_mismatch` | lokaliai |
-| e | Skaitiklio neatitikimas (per didelis, bet fiziškai įmanomas kiekis) | `test_device_over_reporting_is_refused_meter_mismatch`, `test_merchant_meter_mismatch_reaches_the_device_and_sends_nothing`; E4 | pardavėjas | `meter_mismatch` | **taip**: v3-S2 (+8 %), v3-S3 (+10 Wh), E4-2 (+30 % anksti 3/3) |
-| e′ | Perteklius paklaidos ribose (≤ 1,1 % + ≈ 3,66 Wh) | E4-1, E4-2 | **niekur** | priimama – dokumentuota likutinė rizika, ribojama kanalo lygiu (#15) | **taip**: +2 % ir +8 % anksti priimti |
-| f | Suklastotas šliuzo atsakymas | `test_forged_response_signed_by_another_key_is_detected`, `test_response_for_a_different_nonce_is_detected` (`gateway/test_receipt.py`) | įrenginys | parašas ne prisegto šliuzo arba laukai nesutampa → tikas „nepatvirtintas“ | lokaliai |
-| g | HTTP užklausa į TLS prievadą / neteisingas sertifikatas | `test_plain_http_to_the_tls_port_is_rejected`, `test_client_pinned_to_another_ca_cannot_connect`, `test_tls12_clients_are_refused`, `test_mtls_server_refuses_a_client_without_a_certificate`, `test_device_transport_with_a_wrong_ca_fails_instead_of_falling_back` (`shared/test_tls.py`) | TLS sluoksnis (šliuzas / pardavėjas / įrenginys) | ryšys neužmezgamas, atsarginio HTTP nėra | **taip**: v3-S3 diegimo patikra (HTTP, TLS 1.2, kita CA, be kliento sertifikato – atmesta) |
-| h | Agento biudžetas viršytas | `test_budget_exceeded` (`gateway/test_policy.py`), `test_budget_code_reaches_the_api` | šliuzas | `budget_exceeded` | **ne**: tik mechanizmas; `agent_compute` profilis neįgyvendintas (F6) |
+| a | A stolen Pi with the device and merchant keys signs a voucher for the whole deposit | `test_stolenPiCannotRedirectFunds` (`contracts/test/Payout.t.sol`) | contract | the funds go only to `payout`; the attacker gets nothing. In v3 the merchant key is not in the Pi device program (F3) | locally; deployment check v3-S2 |
+| b | Attempt to change `payout` | `test_noFunctionCanChangePayout`, `test_setterCallReverts`, `test_funderCannotSubstituteItsOwnPayout`, `test_consentSignedByNonMerchantReverts`, `test_expiredConsentReverts`, `test_consentForAnotherDeploymentReverts`, `test_consentFromAnotherChainReverts` | contract | there is no function to change it; `open()` without a valid merchant consent reverts | locally |
+| c | Implausible quantity | `test_implausible_rate`, `test_forged_far_apart_timestamps_are_rejected` (`gateway/test_policy.py`); E4 | gateway | `implausible_rate` (HTTP 422, no tx sent) | **yes**: v3-S1 (30 min. of energy); E4-2 (+30 % late 3/3, +8 % late 2/3) |
+| d | `serviceRef` does not match the fields | `test_serviceRef_mismatch` (gateway), `test_serviceRef_must_match_the_fields` (merchant) | gateway (and merchant) | `serviceRef_mismatch` | locally |
+| e | Meter mismatch (excessive but physically possible quantity) | `test_device_over_reporting_is_refused_meter_mismatch`, `test_merchant_meter_mismatch_reaches_the_device_and_sends_nothing`; E4 | merchant | `meter_mismatch` | **yes**: v3-S2 (+8 %), v3-S3 (+10 Wh), E4-2 (+30 % early 3/3) |
+| e′ | Excess within the tolerance (≤ 1,1 % + ≈ 3,66 Wh) | E4-1, E4-2 | **nowhere** | accepted – documented residual risk, bounded at channel level (#15) | **yes**: +2 % and +8 % early accepted |
+| f | Forged gateway response | `test_forged_response_signed_by_another_key_is_detected`, `test_response_for_a_different_nonce_is_detected` (`gateway/test_receipt.py`) | device | signature not from the pinned gateway, or fields do not match → tick “unconfirmed” | locally |
+| g | HTTP request to the TLS port / wrong certificate | `test_plain_http_to_the_tls_port_is_rejected`, `test_client_pinned_to_another_ca_cannot_connect`, `test_tls12_clients_are_refused`, `test_mtls_server_refuses_a_client_without_a_certificate`, `test_device_transport_with_a_wrong_ca_fails_instead_of_falling_back` (`shared/test_tls.py`) | TLS layer (gateway / merchant / device) | no connection is established, no HTTP fallback | **yes**: v3-S3 deployment check (HTTP, TLS 1.2, other CA, no client certificate – refused) |
+| h | Agent budget exceeded | `test_budget_exceeded` (`gateway/test_policy.py`), `test_budget_code_reaches_the_api` | gateway | `budget_exceeded` | **no**: mechanism only; the `agent_compute` profile is not implemented (F6) |
 
-Visi testai praeina tame pačiame HEAD: `forge test` 75/75, pytest 278 (`docs/measurements.md`, „Report
-step“). v2 saugumo atvejai (tik šliuzo parašas, suklastotas įrenginio parašas, pakartojimas,
-nemonotoninė suma, pasibaigęs terminas, kitas kanalas, kitas chainId) lieka galioti: senieji testai
-nepakeisti ir praeina.
+All tests pass at the same HEAD: `forge test` 75/75, pytest 278 (`docs/measurements.md`, “Report
+step”). The v2 security cases (gateway signature only, forged device signature, replay,
+non-monotonic amount, expired deadline, another channel, another chainId) still hold: the old tests are
+unchanged and pass.
 
 ---
 
-## 5. Grėsmių modelis: ką sprendžia ir ko ne
+## 5. Threat model: what it addresses and what it does not
 
-| Priemonė | Ką sprendžia | Ko nesprendžia |
+| Measure | What it addresses | What it does not address |
 |---|---|---|
-| TLS 1.3 + prisegta CA, mTLS iki pardavėjo | Trečioji šalis tinkle nemato ir negali pakeisti srauto; nėra atsarginio HTTP | Kompromituoto galinio taško (šliuzo ar pardavėjo) |
-| Pasirašytas šliuzo atsakymas (F5) | Trečioji šalis negali suklastoti „atsiskaityta“ | Meluojančio šliuzo, kuris turi raktą. Tai aptinka tik `scripts/verify_onchain.py` per kitą RPC mazgą (210/210 E2 eilučių patvirtinta) |
-| `payout` + sutikimas (F1) | Pavogtas pardavėjo ar įrenginio raktas negali nukreipti lėšų; finansuotojas negali įrašyti savo adreso | Lėšos, sumokėtos `payout` už per didelį kiekį, prarandamos finansuotojui (žr. žemiau) |
-| Tikėtinumo patikra (F2) | Kiekis virš fizinės galios ribos; `serviceRef`/sumos neatitikimas | Kiekio „oraklo“ problemos tikėtinumo ribose; susitarusio šliuzo |
-| Pardavėjo skaitiklis (F3) | Įrenginio perteklius, viršijantis 1,1 % + 0,25 s; kanalo lygio riba | Nesąžiningo pardavėjo: jis yra gavėjas ir pasirašytų perteklių. Sąžiningo pardavėjo atveju lieka perteklius leidimo ribose (E4 e′) |
-| **Nesprendžiama** | | Relay atakos (perduotas kvitas); meluojantis šliuzas (išskyrus `verify_onchain`); orakulas tikėtinumo ribose; **raktai fiziškai tame pačiame Pi**: pardavėjas yra kitas Linux naudotojas tame pačiame įrenginyje, todėl root teisių turintis užpuolikas pasiektų abu raktus (lėšas vis tiek gautų tik `payout`) |
+| TLS 1.3 + pinned CA, mTLS to the merchant | A third party on the network cannot see or alter the traffic; no HTTP fallback | A compromised endpoint (gateway or merchant) |
+| Signed gateway response (F5) | A third party cannot forge “settled” | A lying gateway that holds the key. Only `scripts/verify_onchain.py` through another RPC node detects it (210/210 E2 rows confirmed) |
+| `payout` + consent (F1) | A stolen merchant or device key cannot redirect funds; the funder cannot write in its own address | Funds paid to `payout` for an excessive quantity are lost to the funder (see below) |
+| Plausibility check (F2) | Quantity above the physical power limit; `serviceRef`/amount mismatch | Quantity “oracle” problems within the plausibility bounds; a colluding gateway |
+| Merchant meter (F3) | Device excess above 1,1 % + 0,25 s; channel-level bound | A dishonest merchant: it is the payee and would sign the excess. With an honest merchant, excess within the allowance remains (E4 e′) |
+| **Not addressed** | | Relay attacks (a forwarded voucher); a lying gateway (except via `verify_onchain`); the oracle within plausibility bounds; **keys physically on the same Pi**: the merchant is another Linux user on the same device, so an attacker with root would reach both keys (the funds would still go only to `payout`) |
 
-Šaltinis: `docs/decisions.md` (F3 „Honest-merchant assumption“, F5 „Limitation“).
+Source: `docs/decisions.md` (F3 “Honest-merchant assumption”, F5 “Limitation”).
 
 ---
 
-## 6. Profilių suderinamumas
+## 6. Profile compatibility
 
-| Scenarijus | Vienetas | Kas patvirtina vienetą | Būsena |
+| Scenario | Unit | Who confirms the unit | Status |
 |---|---|---|---|
-| EV įkrovimas (`ev_charging`, `ev_charging_scaled`) | kWh (mWh) | pardavėjo skaitiklis (stotis) | **testuota**: E2–E4, Base Sepolia |
-| Kelių mokesčiai (`toll`) | kelio atkarpa | operatorius (pvz., atkarpos jutikliai) | tik analitiškai (F6 neįgyvendinta) |
-| Jutiklio duomenų pardavimas (`sensor_data`) | rodmuo | pardavėjas = jutiklis, `first_signer = seller` | tik analitiškai |
-| AI agentas perka skaičiavimą (`agent_compute`) | užklausa | serveris; biudžetas per `max_amount_per_window` | tik analitiškai (biudžeto mechanizmas testuotas lokaliai, E4 h) |
-| „Greitoji juosta“ per operatorių | atkarpa / prieiga | operatorius | tik analitiškai |
-| Tiesioginis V2V be operatoriaus | – | nėra nepriklausomo matuotojo | **ne**: modelis reikalauja trečio, nuo įrenginio nepriklausomo pasirašytojo |
+| EV charging (`ev_charging`, `ev_charging_scaled`) | kWh (mWh) | merchant meter (the station) | **tested**: E2–E4, Base Sepolia |
+| Road tolls (`toll`) | road segment | operator (e.g. segment sensors) | analytical only (F6 not implemented) |
+| Selling sensor data (`sensor_data`) | reading | merchant = the sensor, `first_signer = seller` | analytical only |
+| An AI agent buys compute (`agent_compute`) | request | server; budget via `max_amount_per_window` | analytical only (budget mechanism tested locally, E4 h) |
+| “Fast lane” through an operator | segment / access | operator | analytical only |
+| Direct V2V without an operator | – | no independent meter | **no**: the model requires a third signer independent of the device |
 
 ---
 
-## 7. Ekonominis gyvybingumas: mažiausia tiko vertė, kai mokestis ≤ 1 %
+## 7. Economic viability: smallest tick value at which the fee is ≤ 1 %
 
-Kainos ir ETH/EUR kursas – užfiksuoti 2026-10-14 medianos duomenys (2 228,86 EUR/ETH). v3 dujos = tos
-lentelės dujos + E1 tikrų transakcijų Δ. Base L1 duomenų mokestis paliktas v2: `settle` calldata v3
-nepakito, o `open` v3 yra ilgesnis, todėl jo L1 mokestis šiek tiek nuvertintas (≈ 0,15 % `open` kainos).
+Prices and the ETH/EUR rate – the fixed 2026-10-14 median data (2 228,86 EUR/ETH). v3 gas = that
+table's gas + the Δ of the E1 real transactions. The Base L1 data fee is left at v2: `settle` calldata did not change in v3,
+while `open` is longer in v3, so its L1 fee is slightly underestimated (≈ 0,15 % of the `open` cost).
 
-| Grandinė | Schema | Dujos vienam tikui v2 / v3 | Mokestis vienam tikui v3, EUR | **Min. tiko vertė v3, EUR** | (v2, EUR) |
+| Chain | Scheme | Gas per tick v2 / v3 | Fee per tick v3, EUR | **Min. tick value v3, EUR** | (v2, EUR) |
 |---|---|---|---|---|---|
-| Base L2 | settle kiekvienam tikui | 77 217 / 77 836 | 0,00104709 | **0,105** | 0,104 |
-| Base L2 | kanalas, 200 tikų, close/200 | 717,9 / 637,5 | 0,00000856 | **0,00086** | 0,00096 |
-| Base L2 | kanalas, 200 tikų, (open+close)/200 | 1 467,7 / 1 531,9 | 0,0000205 | **0,0021** | 0,0020 |
-| Ethereum L1 | settle kiekvienam tikui | 77 229 / 77 848 | 0,0202 | **2,02** | 2,00 |
-| Ethereum L1 | kanalas, close/200 | 717,8 / 637,5 | 0,000165 | **0,0165** | 0,0186 |
-| Ethereum L1 | kanalas, (open+close)/200 | 1 467,7 / 1 531,8 | 0,000397 | **0,040** | 0,038 |
+| Base L2 | settle every tick | 77 217 / 77 836 | 0,00104709 | **0,105** | 0,104 |
+| Base L2 | channel, 200 ticks, close/200 | 717,9 / 637,5 | 0,00000856 | **0,00086** | 0,00096 |
+| Base L2 | channel, 200 ticks, (open+close)/200 | 1 467,7 / 1 531,9 | 0,0000205 | **0,0021** | 0,0020 |
+| Ethereum L1 | settle every tick | 77 229 / 77 848 | 0,0202 | **2,02** | 2,00 |
+| Ethereum L1 | channel, close/200 | 717,8 / 637,5 | 0,000165 | **0,0165** | 0,0186 |
+| Ethereum L1 | channel, (open+close)/200 | 1 467,7 / 1 531,8 | 0,000397 | **0,040** | 0,038 |
 
-Šaltiniai: `experiments/analysis/v3_economics.csv` (`experiments/analyze_v3.py`), kainos
-`experiments/analysis/costs_2026-10-14.csv/.json`, Δ – E1. Metodo patikra: v2 eilutės sutampa su
-publikuota 2026-10-14 lentele (€0,0010388 už settle, €9,63·10⁻⁶ už tiką prie close/200).
+Sources: `experiments/analysis/v3_economics.csv` (`experiments/analyze_v3.py`), prices
+`experiments/analysis/costs_2026-10-14.csv/.json`, Δ – E1. Method check: the v2 rows match the
+published 2026-10-14 table (€0,0010388 per settle, €9,63·10⁻⁶ per tick at close/200).
 
-v3 kainą beveik nepakeitė. Kanalo režime pigesnis `close` net sumažina kainą, kai `open` jau padengtas;
-skaičiuojant su `open` v3 yra ≈ 4 % brangesnis. Lemiamas veiksnys tebėra schema: tiko vertė turi būti
-≥ 0,105 EUR, kai kiekvienas tikas atsiskaitomas L2, ir ≥ 0,002 EUR, kai naudojamas 200 tikų kanalas.
+v3 barely changed the cost. In channel mode the cheaper `close` even lowers the cost once `open` is already covered;
+counting `open`, v3 is ≈ 4 % more expensive. The deciding factor remains the scheme: the tick value must be
+≥ 0,105 EUR when every tick is settled on L2, and ≥ 0,002 EUR when a 200-tick channel is used.
 
 ---
 
-## 8. Ką keisti magistro darbe
+## 9. Open questions and what did not work
 
-Pastaba: repozitorijoje nėra paties darbo teksto, todėl lentelių numeracija paimta iš užduoties ir
-specifikacijos. 27 lentelė – kainos mainnet tinkluose, 28 – privalomi piktnaudžiavimo atvejai,
-29 – 3-iš-3 ir vieno parašo kanalo palyginimas (autoriaus patikslinimas, 2026-12-01).
+1. **F6 / E6 / E7 not done** (other profiles, merchant on another device). F7 done:
+   `scripts/setup_contracts_lib.sh`, `scripts/verify_build.py`, README and `docs/replication.md`;
+   the `results-v3` tag not yet created. The check showed that the libraries installed during M0 are not the exact
+   tag versions (#30). Bytecode compiled with the tag versions is identical to the deployed v3.
+2. **E2 sample too small for the spec's hypothesis (+20–40 ms):** the CI half-width is ≈ 33–48 ms. To resolve 20 ms,
+   several times more repetitions per variant, or a paired design, would be needed.
+3. **The default WiFi caused no spikes, even with `ondemand` (E2-6).** The risk of first-voucher false refusals
+   under 187–518 ms spikes remains unmeasured. Next step: artificially induce a delay
+   on the first request (e.g. `tc netem` on the Pi interface) or longer pauses without `GET /channel` before the voucher.
 
-### 8.1. 3.2 skyrius (architektūra)
-- Vaidmenys: įrenginys, šliuzas, pardavėjas (**atskira tarnyba su savo skaitikliu**), finansuotojas ir
-  **`payout`** (šaltoji piniginė, sistemoje rakto nėra).
-- Srautas: Pi → šliuzas (TLS 1.3) → pardavėjas (mTLS, skaitiklio patikra, kontrasignavimas) → grandinė →
-  pasirašytas atsakymas → įrenginio patikra.
-- `open()` su pardavėjo `OpenTerms` sutikimu ir galiojimo terminu; `payout` nekeičiamas.
-- Šliuzo politika: profilis, `serviceRef` perskaičiavimas, žetonų kibiras (30 s).
+   **Direct ping test, by the results-v1 method (2026-12-01 21:11–21:13 UTC, no ETH).** PC → Pi `wlan0`,
+   one ping every 3 s, 10 for each setting.
 
-### 8.2. 3.x skyrius (aparatinė įranga)
-- Pardavėjo tarnyba veikia **tame pačiame Raspberry Pi**, bet kaip atskiras Linux naudotojas
-  `merchant`, su raktu `/etc/magis-merchant` (700) ir mTLS prievadu :8100
-  (`merchant_location = pi_separate_process`). Kito įrenginio variantas (E7) nematuotas.
-- Šliuzo PC: Windows; raktai `.env` faile su NTFS ACL, apribotu autoriaus paskyrai.
-
-### 8.3. 4.x skyrius – naujos lentelės
-- E1 (3 sk.) – dujos v2 ir v3.
-- E2-1 … E2-5 – vėlinimas, Welch testai, komponentai, numatytasis WiFi, klaidingi atmetimai. **Būtina
-  pažymėti, kad visi pasirašymai ir patikros yra gryno Python ECDSA**, o V3cc – jautrumo rezultatas.
-- E3 – kanalo režimas.
-- E5 – šliuzo pralaidumas.
-- 7 sk. – ekonominis gyvybingumas su v3 dujomis.
-
-### 8.4. 4.7 skyrius ir 27–29 lentelės
-
-**27 lentelė (kainos mainnet tinkluose, 2026-10-14 kainos) – v3 reikšmės.** Dujos = v2 lentelės dujos +
-v3 Δ: E1 tikros transakcijos `settle`, `open`, `close_only` ir `deploy`; Foundry snapshot `settle` pirmam
-kanale (+668), nes E1 pirmasis `settle` mokėjo naujai `payout` sąskaitai, o tai kitas scenarijus.
-L1 duomenų mokestis paliktas v2. `deploy` ir `open` v3 calldata ilgesnė, todėl jų Base kaina
-nežymiai nuvertinta; `settle` ir `close` calldata nepakito.
-
-| Operacija | Dujos v2 → v3 | Ethereum L1, mediana [p10–p90] | Base L2, mediana [p10–p90] |
-|---|---|---|---|
-| settle, vienam mokėjimui | 77 229 / 77 217 → 77 848 / 77 836 | €0,0202 [0,0116–0,1426] | €0,00105 [0,00105–0,00116] |
-| settle, pirmas kanale | 111 441 / 111 417 → 112 109 / 112 085 | €0,0291 | €0,00151 |
-| open (vėlesnis kanalas) | 149 967 → 178 868 | €0,0464 | €0,00239 |
-| close (vienintelis atsiskaitymas) | 143 566 / 143 578 → 127 491 / 127 503 | €0,0331 | €0,00171 |
-| deploy (vienkartinis) | 2 037 870 → 2 290 527 | €0,594 | €0,0307 |
-| tikui, kanalas, close/200 | 717,8 → 637,5 | €0,000165 | €0,0000086 |
-| tikui, kanalas, (open+close)/200 | 1 467,7 → 1 531,8 | €0,000397 | €0,0000205 |
-
-Šaltiniai: `experiments/analysis/v3_table27.csv`, `v3_economics.csv` (`experiments/analyze_v3.py`). Kur
-pateikta dviem skaičiais, pirmas yra Ethereum, antras Base. **Reikia naujo matavimo**, jei norima
-tikslių, ne Δ metodu gautų v3 reikšmių: `experiments/costs.py` su v3 sutartimi (`eth_simulateV1` ant
-mainnet būsenos, tik skaitymas; kainos tos pačios datos arba nauja data).
-
-**28 lentelė (privalomi piktnaudžiavimo atvejai).** v2 eilutės lieka; visi seni testai praeina. Pakeisti
-reikia du dalykus:
-(1) atvejyje „tik šliuzo parašas“ ir pavogto rakto atvejuose nurodyti, kad v3 lėšos bet kuriuo atveju
-eina tik į `payout`;
-(2) pridėti naujas eilutes a–h ir e′ iš 4 skyriaus. Atvejai c, e ir e′ patikrinti ir gyvai (E4-2,
-dūmų testai), g – gyvai diegimo patikra, h – tik lokaliai.
-E4-1 ir E4-2 dedamos kaip naujos lentelės šalia. E4-3 jei rodoma, tai tik su pažyma „priklauso nuo
-tvarkos“.
-
-**29 lentelė (3-iš-3 palyginti su vieno parašo kanalu `SingleSigChannel`) – v3 reikšmės.**
-
-| Eilutė | Vienas parašas (v2 sąsaja, nepakito) | 3-iš-3 v2 (lentelėje dabar) | **3-iš-3 v3** | v3 skirtumas nuo vieno parašo | Šaltinis / būsena |
-|---|---|---|---|---|---|
-| settle() dujos (Ethereum / Base mainnet) | 62 929 / 62 925 | 77 233 / 77 229 | **77 852 / 77 848** | +14 923 (+23,7 %) | v2 + E1 Δ (+619); **reikia naujo `eth_simulateV1`** |
-| calldata | 324 B | 644 B | **644 B** | +320 B | `settle` ABI v2 ir v3 identiška (patikrinta artefaktuose) – nauja matuoti nereikia |
-| Base L1 duomenų mokestis (2026-10-14) | 1,95e9 wei | 2,92e9 wei | **2,92e9 wei** | +50 % | tas pats calldata → ta pati reikšmė tą dieną |
-| EUR, Ethereum mainnet | €0,016316 | €0,020025 | **€0,02018** | +23,7 % | `v3_table27.csv` (Δ metodas) |
-| EUR, Base mainnet | €0,000846 | €0,001039 | **€0,00105** | +23,8 % | `v3_table27.csv` (Δ metodas) |
-| settle() bloke (60M / 400M dujų) | 953 / 6 356 | 776 / 5 179 | **770 / 5 138** | −19,2 % | apskaičiuota iš dujų eilutės |
-| Šliuzo darbas kvitui (vienas branduolys) | 7,07 ms (141/s), 2026-10-15 | 19,00 ms (53/s), 2026-10-15 | **22,66 ms (44/s)**, 2026-12-01; tos dienos v2 kelias 17,70 ms (56/s) | ≈ 3,2× (skirtingos dienos) | E5 `throughput_v3.json`; **vieno parašo kelią reikia pakartoti tą pačią dieną** |
-
-Pastabos:
-- Vieno parašo bazė turi v2 sąsają be `payout`. Sąžiningam v3 palyginimui ji irgi turėtų mokėti į
-  `payout` (≈ +668 dujų). Tada 3-iš-3 kaina būtų ≈ +14 255 (≈ +22,4 %), ne +14 923; tai įvertis.
-- Šliuzo darbas v3 apima politiką (0,12 ms) ir kvito pasirašymą (4,84 ms). Vieno parašo kelias jų neturi.
-- Gyvas H2 pralaidumas (0,50 atsiskaitymo/s) v3 nekartotas. Sekvencinis šliuzas lieka tas pats,
-  todėl riba ta pati – vienas atsiskaitymas Base blokui. Tai prognozė, ne matavimas.
-
-### 8.5. Ribotumai (papildyti)
-- Pardavėjas tame pačiame Pi (kitas naudotojas) – root kompromitacija pasiekia abu raktus.
-- Sąžiningo pardavėjo prielaida: skaitiklis saugo finansuotoją tik nuo įrenginio, ne nuo pardavėjo.
-- Likutinis perteklius paklaidos ribose (E4 e′), ribojamas kanalo lygiu, ne kvito.
-- Sesijos tame pačiame kanale turi būti bent vieno tiko atstumu (`docs/decisions.md`, „Experiment day
-  design“).
-- Meluojančio šliuzo aptikimas tik per nepriklausomą RPC (`verify_onchain.py`).
-- E2 imtis (n = 30) neišskiria +20–40 ms efekto: PI plotis ≈ ±50 ms.
-- Nė viena numatytojo WiFi sesija neturėjo šuolių, įskaitant tikrai numatytąją su `ondemand` (E2-6).
-  Dirbtinis vėlinimas (E2-7) rodo, kad klaidingi atmetimai prasideda ties ≈ 0,3 s įrenginio → šliuzo
-  vėlavimo pirmai užklausai. Pasenusiame kanale tokie vėlavimai kaupiasi (E2-8).
-- Su `ondemand` reguliatoriumi įrenginio kriptografija lėtesnė: pasirašymas 18,8 ms, patikra
-  32,2 ms (maks. 58,5). Kontroliuojami skaičiai yra apatinė riba.
-- Gryno Python ECDSA visose grandyse; su C biblioteka pasirašymas 13,75 → 2,63 ms, patikra
-  19,61 → 1,95 ms.
-- PC laikrodis matavimo metu slinkosi link NTP (Pi − PC +164,6 → +95,8 ms pagrindiniame bloke).
-  `latency_ms` ir komponentai matuojami vienu laikrodžiu, todėl įtakos neturi.
-- Pi ≠ mikrovaldiklis (energijos ir CPU skaičiai nėra perkeliami į MCU).
-- F6/E6 (kiti profiliai) ir E7 (kitas įrenginys) neatlikti.
-
-### 8.6. 4 priedas (pataisa)
-Dabartinis teiginys, kad pardavėjo privatusis raktas laikomas įrenginio `.env` faile (`~/magis/.env`),
-**galioja tik v2**. Siūloma formuluotė: *„v2 prototipe pardavėjo raktas buvo įrenginio `.env` faile ir
-kontrasignavimas vyko įrenginio programoje. v3 prototipe įrenginio `.env` pardavėjo rakto neturi;
-įrenginio agentas atsisako paleisti, jei randa `MERCHANT_PRIVATE_KEY`. Raktas laikomas pardavėjo
-tarnybos kataloge `/etc/magis-merchant` (teisės 700, savininkas `merchant`), kurio įrenginio naudotojas
-negali perskaityti. Lėšos mokamos į atskirą `payout` adresą.“* Šaltiniai: `docs/decisions.md` F3,
-`docs/measurements.md` v3-S2. **Eksperimento išimtis (atskleisti):** V0 matavimui sugeneruotas
-vienkartinis „legacy merchant“ raktas `0xe603…4E84` yra Pi `~/magis-v2/.env` faile (naudotas tik v2
-sutartyje). Jis **ištrintas 2026-12-01** su autoriaus leidimu. Griežta paieška abiejuose Pi
-kataloguose nieko neranda (`docs/measurements.md`, „Follow-up“).
-
-### 8.7. 11 priedas (DI klaidos) – iš `docs/ai_errors.md`
-
-| # | Data | Šaltinis | Klaida | Kaip pastebėta | Poveikis / pataisa |
-|---|---|---|---|---|---|
-| 0 | iki v3 | ankstesnis DI scenarijus | Išspausdino pardavėjo privatųjį raktą terminale | autorius | v3 spec. 4 taisyklė; skriptai raktų neišveda |
-| 1 | 11-30 | specifikacija F0 | Settle dujos priskirtos grandinėms (77 217 Base / 77 229 Ethereum), nors tai skirtingų paleidimų reikšmės | F0 patikra | nereikšminga; E1 naudoja Foundry bazę |
-| 2 | 11-30 | specifikacija F3 | Nurodytas neegzistuojantis `merchant/signer.py` | F0 patikra | `merchant/` sukurtas iš naujo |
-| 3 | 11-30 | Claude Code, F0 | Dujų bazės testas su kitu scenarijumi (+2 512 / +25 000 dujų) | palyginus su `costs.py` | testas perrašytas; neteisingas skaičius neįrašytas |
-| 4 | 11-30 | Claude Code, F1 | Komanda laukė stdin ir pakibo 120 s | laiko limitas | poveikio nėra |
-| 5 | 11-30 | Claude Code, F1 dizainas | `OpenTerms` be galiojimo termino (praleista `payout` rotacija) | autoriaus peržiūra | pridėtas terminas, +481 dujos `open` |
-| 6 | 11-30 | Claude Code, E1 skriptas | Klaidos pranešimas atspausdino `PAYOUT_ADDRESS` reikšmę – privatųjį raktą | autoriaus paleidimas | `shared/envcheck.env_address`; raktas laikomas atskleistu, `payout` pakeistas |
-| 7 | 11-30 | Claude Code, F2 testai | Du neteisingi testų lūkesčiai (kontrolinė suma, apvalinimas) | pirmas paleidimas | pataisyti lūkesčiai |
-| 8 | 11-30 | Claude Code, F2 pasiūlymas | Sesijos limitas pagal įrenginio laiką (apeinamas) | autoriaus peržiūra | kanalo limitas su min(įrenginio, šliuzo) Δt |
-| 9 | 12-01 | Claude Code, F2 | Kaupiamasis limitas leido nenaudoto laiko „atsargą“ | autoriaus prašymas | žetonų kibiras, 30 s |
-| 10 | 12-01 | Claude Code, v3-S1 | Kaina įvertinta su senu L1 mokesčiu (~3,6× per maža) | tikri kvitai | skaityti dabartinį L1 mokestį |
-| 11 | 12-01 | Claude Code, F3 | Laikrodžio patikra prieš pakartotinio pateikimo atpažinimą (kiekvienas close būtų atmestas) | testas | tvarka pakeista |
-| 12 | 12-01 | Claude Code, F3 | Šliuzas įrašydavo kvitą prieš pardavėjo atsakymą | anvil E2E | dviejų fazių įrašymas |
-| 13 | 12-01 | Claude Code, F3 | Per didelis laiko leidimas (~30 % pirmo kvito perteklius) | testas | `merchant_timing_allowance_s` = 0,25 s |
-| 14 | 12-01 | Claude Code, F3 testai | Du neteisingi lūkesčiai | pirmas paleidimas | testai pataisyti |
-| 15 | 12-01 | Claude Code, F3 | Susitarimo likutis kaupėsi per sesijas (4,32 kWh prieš 40 Wh ribą) | autoriaus klausimas, testas | kanalo lygio palyginimas |
-| 16 | 12-01 | Claude Code, F2/F3 | Pirmo kvito RPC vėlino pardavėjo langą → klaidingas `meter_mismatch` | Pi dūmų testas | `GET /channel` iš anksto užpildo `paid` |
-| 17 | 12-01 | Claude Code, diegimo dok. | `MERCHANT_URL` tik komentare | nepriklausoma patikra | pridėta komanda ir patikra |
-| 18 | 12-01 | Claude Code, F4 E2E | Perteklius dydžio kaip leidimas, siųstas ne laikymo keliu | paleidimo išvestis | perskaičiuota, tik anvil |
-| 19 | 12-01 | Claude Code, F4 | Nepasiekiamas kodas po `return` | skaitant | pašalinta |
-| 20 | 12-01 | Claude Code, F4 | „mode 600“ neveikia Windows; raktai skaitomi visiems | `Get-Acl` | `icacls` pataisa dokumentuota |
-| 21 | 12-01 | ankstesnis (M2) kodas | `load_env` ignoravo aplinkos kintamuosius | dūmų testas v3-S3 | pataisyta, regresijos testas |
-| 22 | 12-01 | Claude Code, #21 pataisa | Kintamieji tik aplinkoje buvo prarandami (V1/V2 abliacija būtų klaidinga) | E2 bandomasis paleidimas | pilnas aplinkos vaizdas; rasta iki matavimų |
-| 23 | 12-01 | Claude Code, E4 gyvas | 18 bandymų viename pasenusiame kanale – rezultatai priklauso nuo tvarkos | skaitant CSV | pažymėta; pakartota su nauju kanalu kiekvienam bandymui (E4-2) |
-| 24 | 12-01 | Claude Code, `verify_onchain.py` | Tik v3 ABI – V0 eilutėse lūžo | pirmas paleidimas | v2 ABI senai sutarčiai; 120/120 ir 60/60 patvirtinta |
-| 25 | 12-01 | Claude Code, matavimų diena | Šliuzai paleisti ne venv Python; laikrodžio zondo sintaksės klaida | būsenos patikra | perleista; niekas nematuota |
-| 26 | 12-01 | Claude Code, E2 santrauka | Stulpelis „sign“ = sieninio laikrodžio skirtumas, ne `signing_ms` (v3 +0,3 ms) | perskaičiuojant | ataskaitoje `signing_ms` |
-| 27 | 12-01 | Claude Code, E2 santrauka | „0/10 kiekvienam variantui“ įtraukė V0 be skaitiklio ir nutylėjo, kad šuolių nebuvo | autoriaus 3 žingsnis | E2-4, E2-5 su pažyma |
-| 28 | 12-01 | Claude Code, `e4_live_fresh.py` | Operatorių pirmumo klaida mokesčio skaičiavime | skaitant prieš paleidimą | perrašyta prieš paleidimą |
-| 29 | 12-01 | Claude Code, `e4_live_fresh.py` | „±“ priežasties tekste sugadintas koduotės (Windows kodų lentelė) | tikrinant CSV | atstatyta tiksliu atvirkštiniu keitimu, sutikrinta su Pi originalais; skaičiai nepaveikti |
-| 30 | 12-01 | M0 diegimas (iki v3); spec. F7 ir README | `contracts/lib` – vėlesnės šakų kopijos, ne žymos v1.16.2 / v5.7.0 | F7: palyginta su žymų klonais | rezultatams įtakos nėra: su žymomis baitkodas identiškas įdiegtam; scenarijus prisega žymą ir commit |
-| 31 | 12-01 | Claude Code, tikrai numatytoji E2 sesija | Kaina įvertinta ≈ 1e14 wei pagal kanalo atidarymo L1 mokestį; settle L1 mokestis buvo ≈ 15× didesnis už rytinį, sesija kainavo ≈ 7,1e14 wei (≈ 7× įverčio) | kvitai CSV | biudžeto ribose (71 %); reikia tikrinti GasPriceOracle prieš paleidimą ir pridėti išlaidų ribą `e2_run.py` |
-| 32 | 12-01 | Claude Code, tikrai numatytosios sesijos žurnalas | `ondemand` priskirtas autoriaus komandai, nepatikrinus priežasties; iš tikrųjų Pi buvo persikrovęs | autoriaus išvestis, `uptime -s` | duomenys nepaveikti; žurnalas pataisytas |
-| 33 | 12-01 | Claude Code, vėlinimo bandymo paruošimas | `sudo -n -l /usr/sbin/tc` palaikytas NOPASSWD įrodymu, nors jį leido ir slaptažodžio taisyklė | pirmas tikras `tc` iškvietimas paprašė slaptažodžio | niekas nepritaikyta; autorius pridėjo taisyklę, patikrinta tikru iškvietimu |
-
----
-
-## 9. Atviri klausimai ir kas nepavyko
-
-1. **F6 / E6 / E7 neatlikti** (kiti profiliai, pardavėjas kitame įrenginyje). F7 atlikta:
-   `scripts/setup_contracts_lib.sh`, `scripts/verify_build.py`, README ir `docs/replication.md`;
-   `results-v3` žyma dar nesukurta. Patikra parodė, kad M0 metu įdiegtos bibliotekos nėra tikslios
-   žymų versijos (#30). Su žymų versijomis sukompiliuotas baitkodas identiškas įdiegtam v3.
-2. **E2 per maža imtis spec. hipotezei (+20–40 ms):** PI pusplotis ≈ 33–48 ms. Norint išskirti 20 ms,
-   reikėtų kelis kartus daugiau pakartojimų viename variante arba suporuoto dizaino.
-3. **Numatytasis WiFi nesukėlė šuolių, net su `ondemand` (E2-6).** Pirmo kvito klaidingų atmetimų
-   rizika esant 187–518 ms šuoliams lieka neišmatuota. Kitas žingsnis: dirbtinai sukelti vėlinimą
-   pirmai užklausai (pvz., `tc netem` Pi sąsajoje) arba ilgesnės pauzės be `GET /channel` prieš kvitą.
-
-   **Tiesioginis ping testas, results-v1 metodu (2026-12-01 21:11–21:13 UTC, be ETH).** PC → Pi `wlan0`,
-   vienas ping kas 3 s, po 10 kiekvienam nustatymui.
-
-   | Energijos taupymas | 10 ping, ms | > 100 ms |
+   | Power saving | 10 pings, ms | > 100 ms |
    |---|---|---|
-   | įjungtas | 177, 6, 109, 58, 5, 106, 6, 110, 5, 113 | 5/10 |
-   | išjungtas | 7, 7, 7, 6, 6, 6, 6, 8, 7, 7 | 0/10 |
-   | *results-v1 (2026-10-14), įjungtas* | *16, 7, 5, 6, 5, 447, 507, 505, 7, 479* | *4/10* |
-   | *results-v1, išjungtas* | *5, 6, 6, 5, 7, 7, 5, 6, 6, 5* | *0/10* |
+   | on | 177, 6, 109, 58, 5, 106, 6, 110, 5, 113 | 5/10 |
+   | off | 7, 7, 7, 6, 6, 6, 6, 8, 7, 7 | 0/10 |
+   | *results-v1 (2026-10-14), on* | *16, 7, 5, 6, 5, 447, 507, 505, 7, 479* | *4/10* |
+   | *results-v1, off* | *5, 6, 6, 5, 7, 7, 5, 6, 6, 5* | *0/10* |
 
-   Šaltiniai: `experiments/results/ping_wifi_20261201T211117Z.csv`; v1 – `docs/measurements.md`,
-   „M5 controlled config“.
+   Sources: `experiments/results/ping_wifi_20261201T211117Z.csv`; v1 – `docs/measurements.md`,
+   “M5 controlled config”.
 
-   **Ar v1 šuoliai atsikartoja? Iš dalies.**
-   - Radijo „snaudimas“ atsikartoja: panaši lėtų atsakymų dalis (5/10, v1 – 4/10), o išjungus taupymą
-     šuolių nėra. Tai dar kartą patvirtina v1 priskyrimą energijos taupymui.
-   - Tačiau šiandien šuoliai ≈ 3–4 kartus mažesni: 106–177 ms vietoje 447–507 ms.
-   - Mokėjimo kelyje šiandien šuolių nebuvo nė vieno: 0 iš 90 eilučių su įjungtu taupymu (E2-4, E2-6).
-     Net 106 ms vėlinimas `network_ms` stulpelyje būtų matomas kaip > 100 ms.
+   **Do the v1 spikes recur? Partly.**
+   - The radio “dozing” recurs: a similar share of slow replies (5/10, v1 – 4/10), and with power saving off
+     there are no spikes. This again confirms the v1 attribution to power saving.
+   - But today the spikes are ≈ 3–4 times smaller: 106–177 ms instead of 447–507 ms.
+   - On the payment path there was not a single spike today: 0 of 90 rows with power saving on (E2-4, E2-6).
+     Even a 106 ms delay would show in the `network_ms` column as > 100 ms.
 
-   Pi programinė įranga nuo 2026-09-20 nekeista (branduolys, programinė aparatinė įranga,
-   NetworkManager, wpasupplicant), taigi ir tarp v1 ir šiandien. 5 GHz ryšio profilis tas pats.
-   Skirtumas greičiausiai yra prieigos taško pusėje (beacon/DTIM nustatymai, programinė aparatinė
-   įranga) arba radijo aplinkoje. Tai **nenustatyta**.
+   The Pi software has not changed since 2026-09-20 (kernel, firmware,
+   NetworkManager, wpasupplicant), so not between v1 and today either. The 5 GHz connection profile is the same.
+   The difference is most likely on the access-point side (beacon/DTIM settings, firmware)
+   or in the radio environment. This is **not established**.
 
-   Kodėl ping testas šuolius rodo, o mokėjimo kelias ne, irgi nenustatyta. Ping pradeda PC, todėl
-   prieigos taškas turi buferizuoti paketą snaudžiančiam radijui. Mokėjimą pradeda Pi, ir jo radijas
-   siuntimo metu budi. Tačiau v1 mokėjimo kelyje šuoliai buvo (11/30) su tuo pačiu srauto modeliu,
-   todėl šis paaiškinimas vienas nepakankamas.
+   Why the ping test shows spikes and the payment path does not is also not established. The PC starts the ping, so
+   the access point has to buffer the packet for a dozing radio. The Pi starts the payment, and its radio is
+   awake while sending. But on the v1 payment path there were spikes (11/30) with the same traffic pattern,
+   so this explanation alone is not sufficient.
 
-   **Išvada darbui:**
-   - v1 šuolių dydis priklauso nuo aplinkos ir nėra pastovi Pi savybė.
-   - Pirmo kvito klaidingų atmetimų rizika šuolių metu lieka neišmatuota.
-   - Patikimiausias būdas ją išmatuoti – kontroliuojamas vėlinimo įterpimas (`tc netem`), o ne
-     priklausymas nuo maršrutizatoriaus elgsenos.
+   **Conclusion for the study:**
+   - The size of the v1 spikes depends on the environment and is not a stable property of the Pi.
+   - The risk of first-voucher false refusals during spikes remains unmeasured.
+   - The most reliable way to measure it is controlled delay injection (`tc netem`), not
+     relying on the router's behaviour.
 
-   **Išmatuota vėliau (E2-7, E2-8):** su `tc netem` riba yra ≈ 0,3 s įrenginio → šliuzo vėlinimo pirmai
-   sesijos užklausai (0/10 ties 200 ms, 8/10 ties 300 ms). Atmetimas visada būna antras kvitas.
-   Atsakymo kelio šuoliai (kaip v1) lango neperkelia. Rizika – sukaupti trūkumai pasenusiame kanale.
-4. **Šliuzo kvito pasirašymas E2 eilutėse neįrašomas** (yra E3 ir E5 skaičiai). Jei reikia E2
-   komponento, `run_batch` turi įrašyti `receiptSignMs`.
-5. **V0 šliuzo antraštė** rodė v3 sutarties adresą (results-v2 kodas spausdina `.env` failo reikšmę –
-   tos pačios rūšies klaida kaip #21). Visos 60 V0 transakcijų patikrintos grandinėje: adresatas v2
-   sutartis `0xb746…4bF9`. Duomenims įtakos nėra.
-6. **Likę daiktai po dienos (autoriaus sprendimui):**
-   (a) vienkartinis V0 „legacy merchant“ raktas ištrintas 2026-12-01 (8.6 sk.). `sed -i` saugiai
-   neperrašo senų SD kortelės blokų; raktas buvo skirtas tik testiniam tinklui.
-   (b) 18 E4 kanalų po 5·10¹² wei užstato lieka užrakinti (iš viso 9·10¹³ wei). Juos galima grąžinti su
+   **Measured later (E2-7, E2-8):** with `tc netem` the threshold is ≈ 0,3 s of device → gateway delay on the first
+   request of a session (0/10 at 200 ms, 8/10 at 300 ms). The refusal is always the second voucher.
+   Response-path spikes (as in v1) do not shift the window. The risk – accumulated shortfalls on an aged channel.
+4. **Gateway receipt signing is not recorded in the E2 rows** (there are E3 and E5 figures). If an E2
+   component is needed, `run_batch` must record `receiptSignMs`.
+5. **The V0 gateway banner** showed the v3 contract address (the results-v2 code prints the `.env` file value –
+   the same kind of bug as #21). All 60 V0 transactions were checked on chain: the recipient is the v2
+   contract `0xb746…4bF9`. No effect on the data.
+6. **Items left after the day (for the author's decision):**
+   (a) the one-time V0 “legacy merchant” key was deleted on 2026-12-01 (`docs/measurements.md`, “Follow-up”). `sed -i` does not safely
+   overwrite old SD-card blocks; the key was meant for the testnet only.
+   (b) 18 E4 channels with a 5·10¹² wei deposit each remain locked (9·10¹³ wei in total). They can be returned with
    `close()`.
-   (c) Ethereum Sepolia E1 kontrolės ir nauja EUR lentelė su v3 tikru mainnet modeliavimu
-   (`experiments/costs.py`) nepadaryta; 7 sk. naudoja 2026-10-14 kainas su E1 Δ.
-7. **29 lentelė:** settle() dujoms ir vieno parašo šliuzo darbui reikia naujo matavimo (8.4 sk.).
-8. Pirmasis E4 gyvas tyrimas (E4-3) paliktas kaip yra, su pažyma; švarus pakartojimas – E4-2.
-9. **Pardavėjo būsena laikoma tik atmintyje** (`docs/decisions.md`, „Merchant state is in memory
-   only“). Kanalų sumos, sesijų langai, baigtų sesijų sąrašas ir paskutiniai parašai yra Python
-   žodyne. Persikrovus Pi 2026-12-01 20:50:57 UTC, pardavėjas „pamiršo“ visus kanalus. Pasekmės:
-   - atsistato kryžminių sesijų susitarimo riba (#15): kiekvienas paleidimas iš naujo vėl leidžia
+   (c) Ethereum Sepolia E1 controls and a new EUR table with a real v3 mainnet simulation
+   (`experiments/costs.py`) not done; section 7 uses the 2026-10-14 prices with the E1 Δ.
+7. **Comparison with the single-signature channel:** settle() gas and the single-signature gateway work need a new measurement.
+8. The first E4 live study (E4-3) is left as is, with a note; the clean repetition is E4-2.
+9. **The merchant's state is kept only in memory** (`docs/decisions.md`, “Merchant state is in memory
+   only”). Channel totals, session windows, the list of finished sessions and the last signatures are in a Python
+   dictionary. When the Pi rebooted at 2026-12-01 20:50:57 UTC, the merchant “forgot” all channels. Consequences:
+   - the cross-session reconciliation bound resets (#15): every restart again allows
      ≈ 3,66 Wh + 1,1 %;
-   - pasenusio kanalo leidimas sumažėja iki naujo kanalo dydžio, todėl sąžiningas laiko triukšmas
-     tampa labiau atmestinas;
-   - pamirštami sesijų identifikatoriai ir pakartotinių pateikimų parašai.
-   Sprendimas (neįgyvendintas): saugoti būseną SQLite duomenų bazėje pardavėjo kataloge, įrašant
-   ją kartu su kiekvienu kontrasignavimu. Atkurti būsenos vien iš grandinės (`paid`) nepakanka, nes
-   laikymo kelio kvitai grandinės nepasiekia.
-10. **Laiko klaidos kanale kaupiasi** (E2-8). Kanalo lygio palyginimas (#15) neatleidžia sąžiningo
-    sesijos pradžios vėlavimo. Kartojant ≥ 0,3 s vėlavimą trumpose sesijose, sąžiningas kanalas po kelių
-    sesijų ima atmesti kvitus ir atsigauna lėtai. Galimi sprendimai (pasiūlymai, netestuoti):
-    - pardavėjas inkaruoja langą pagal įrenginio t0, apribotą pardavėjo laikrodžiu ± leistinu nuokrypiu;
-    - atskirti laiko leidimą nuo kanalo sumos;
-    - leidimą skaičiuoti nuo ilgesnio lango.
-    Kiekvienas jų turi būti suderintas su #15 susitarimo riba.
+   - an aged channel's allowance shrinks to that of a new channel, so honest timing noise
+     becomes more likely to be refused;
+   - session identifiers and the signatures of repeated submissions are forgotten.
+   Fix (not implemented): keep the state in an SQLite database in the merchant's directory, writing
+   it together with each countersignature. Restoring the state from the chain alone (`paid`) is not enough, because
+   hold-path vouchers do not reach the chain.
+10. **Timing errors accumulate on a channel** (E2-8). Channel-level comparison (#15) does not forgive an honest
+    delay at the start of a session. Repeating a ≥ 0,3 s delay in short sessions, an honest channel after a few
+    sessions starts refusing vouchers and recovers slowly. Possible fixes (proposals, untested):
+    - the merchant anchors the window on the device's t0, bounded by the merchant's clock ± a permitted deviation;
+    - separate the timing allowance from the channel total;
+    - compute the allowance over a longer window.
+    Each of them must be reconciled with the #15 reconciliation bound.

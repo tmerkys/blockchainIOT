@@ -152,7 +152,7 @@ contract SettlementTest is OpenHelper {
         assertEq(_nonce(), 2);
     }
 
-    /// @dev The channel trick from CLAUDE.md: if voucher #7 is lost in transit,
+    /// @dev The cumulative-amount channel trick: if voucher #7 is lost in transit,
     ///      #8 supersedes it and the payout is still made whole in one tx.
     function test_lostVoucherIsSupersededByTheNextOne() public {
         uint256 before = payout.balance;

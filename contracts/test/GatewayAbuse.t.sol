@@ -19,7 +19,7 @@ import {Voucher} from "../src/VoucherLib.sol";
 contract GatewayAbuseTest is ChannelTestBase {
     // ------------------------------------------------- the central H2 assertion
 
-    /// @dev CLAUDE.md M6, case 1: "gateway-only signature".
+    /// @dev Abuse case 1 (docs/invariants.md): "gateway-only signature".
     ///      The gateway signs all three slots with the only key it has.
     function test_gatewayOnlySignatureReverts() public {
         Voucher memory v = _voucher(1, 1 ether);
@@ -48,7 +48,7 @@ contract GatewayAbuseTest is ChannelTestBase {
         assertEq(address(pc).balance, DEPOSIT, "escrow intact");
     }
 
-    /// @dev CLAUDE.md M6, case 2: "forged device signature".
+    /// @dev Abuse case 2 (docs/invariants.md): "forged device signature".
     ///      Genuine gateway and merchant signatures, device slot forged.
     function test_forgedDeviceSignatureReverts() public {
         Voucher memory v = _voucher(1, 1 ether);
@@ -133,7 +133,7 @@ contract GatewayAbuseTest is ChannelTestBase {
         pc.settle(tampered, d, g, m);
     }
 
-    /// @dev CLAUDE.md M6, case 4: "non-monotonic amount".
+    /// @dev Abuse case 4 (docs/invariants.md): "non-monotonic amount".
     ///      A fully and honestly signed voucher worth less than what is already
     ///      paid. Every signature is real; the contract rejects it on accounting.
     function test_nonMonotonicAmountReverts() public {
@@ -176,7 +176,7 @@ contract GatewayAbuseTest is ChannelTestBase {
 
     // --------------------------------------------------------------- deadlines
 
-    /// @dev CLAUDE.md M6, case 5: "expired deadline".
+    /// @dev Abuse case 5 (docs/invariants.md): "expired deadline".
     ///      Withholding is the gateway's cheapest attack — it controls submission
     ///      timing entirely — and the deadline is what bounds it.
     function test_expiredDeadlineReverts() public {

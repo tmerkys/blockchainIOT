@@ -1,6 +1,6 @@
 # Experiment day v3.1 (G4): plan P1–P6
 
-Plan for `docs/prototype_v3_1_spec.md` §G4. **Run live on 2026-12-02** (P1 → P6 → closes → P2 → P3, 45 P3 trials
+Plan for the v3.1 G4 experiment day (results in `docs/report_v3_1.md`). **Run live on 2026-12-02** (P1 → P6 → closes → P2 → P3, 45 P3 trials
 after the author's additions; results in `docs/report_v3_1.md`, log in `docs/measurements.md`). The text below
 is the plan as written before the day, kept unchanged apart from this note. Numbers below
 come from files in the repo (cited); everything else is a plan or a hypothesis. Branch `v3.1-profiles`.
@@ -18,10 +18,10 @@ come from files in the repo (cited); everything else is a plan or a hypothesis. 
 
   | profile (id in every CSV row) | gateway (PC) | merchant role (Pi) | unit, price | role of the merchant |
   |---|---|---|---|---|
-  | `ev_charging_scaled` (control) | :8020 | `magis-merchant` :8100 | mWh, 1.4e12 wei/kWh | charger operator |
-  | `toll_scaled` | :8021 | `magis-merchant@toll` :8110 | segment, 4e10 wei | toll operator |
-  | `sensor_data` | :8022 | `magis-merchant@sensor` :8120 | reading, 1e12 wei | the sensor (seller-first) |
-  | `agent_compute` | :8023 | `magis-merchant@agent` :8130 | request, 1e12 wei | edge server |
+  | `ev_charging_scaled` (control) | :8020 | `iotpay-merchant` :8100 | mWh, 1.4e12 wei/kWh | charger operator |
+  | `toll_scaled` | :8021 | `iotpay-merchant@toll` :8110 | segment, 4e10 wei | toll operator |
+  | `sensor_data` | :8022 | `iotpay-merchant@sensor` :8120 | reading, 1e12 wei | the sensor (seller-first) |
+  | `agent_compute` | :8023 | `iotpay-merchant@agent` :8130 | request, 1e12 wei | edge server |
 
   Prices are as approved; see decision D1 (scaled sensor/agent prices for the live runs).
 - Every CSV row records: `profile`, `merchant_location`, `tls`, `wifiPowersave`, `cpuGovernor`, the commit on
@@ -152,17 +152,17 @@ again immediately before each block and the runners stop at `--max-spend-wei`.
 4. P2 via `device/run_channel.py` (toll/agent already work through `meter_for`) and the buyer runner.
 5. `experiments/p3_violations.py`: the §3 cases, fresh channel per trial, time to refusal, `paid = 0` check.
 6. `costs.py --at-block/--eth-rpc` (P4) and `experiments/p5_throughput.py` (P5), new output files only.
-7. Pi: `cd ~/magis && sudo sh deploy/setup_v3_1_merchants.sh` (adds the three merchant-role services with
+7. Pi: `cd ~/iotpay && sudo sh deploy/setup_v3_1_merchants.sh` (adds the three merchant-role services with
    their own keys, `deploy/merchant@.service`; prints addresses only). The PC gateways and the buyer's
    `SENSOR_ADDRESS` take those addresses.
 
 ## 6. Pre-flight checklist (each live block)
 
-- [ ] Same commit on PC and Pi (`git rev-parse HEAD` both); merchant code in `/opt/magis-merchant/app` updated.
+- [ ] Same commit on PC and Pi (`git rev-parse HEAD` both); merchant code in `/opt/iotpay-merchant/app` updated.
 - [ ] Pi: governor `performance`, WiFi power save `disable` (nmcli 2), no `tc` qdisc other than the default on
       `wlan0`, nothing else running.
 - [ ] chrony on both, offset logged.
-- [ ] `systemctl is-active` for `magis-merchant`, `magis-merchant@{toll,sensor,agent}`; each `/health` from the
+- [ ] `systemctl is-active` for `iotpay-merchant`, `iotpay-merchant@{toll,sensor,agent}`; each `/health` from the
       PC over mTLS shows the expected profile and merchant address.
 - [ ] `p1_stack.py status`: 4 gateways `ok`, `merchantLink` mTLS, the v3 contract, submit on.
 - [ ] `preflight_v3_1.py --block <P>` passes; JSON file noted in `docs/measurements.md`.
@@ -178,7 +178,7 @@ again immediately before each block and the runners stop at `--max-spend-wei`.
   (price / 100, agent budget scaled the same way, "scaled" in the id and every CSV row, like `toll_scaled`);
   P3 locked deposits then 0.000086 ETH. The unit-level and anvil results stay on the unscaled profiles.
 - **D2. Sensor-side violations in P3** need a dishonest sensor (fast readings, over-counting, wrong signing
-  key). Proposal: a fourth merchant-role instance `magis-merchant@sensorfault` (:8121) with its OWN throwaway
+  key). Proposal: a fourth merchant-role instance `iotpay-merchant@sensorfault` (:8121) with its OWN throwaway
   key and a fault mode that only that instance accepts (`MERCHANT_SENSOR_FAULT`, recorded in every response
   and CSV row), on its own gateway and channels; the honest sensor service never gets a fault switch.
   Alternative: keep those three sensor cases at unit/anvil level only (already tested) and run P3 live for toll

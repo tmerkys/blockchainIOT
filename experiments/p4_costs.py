@@ -15,7 +15,7 @@ ethereum-rpc.publicnode.com, which no longer serves historical state without a t
 2026-10-14.
 
 **Step 1, validation (author, 2026-12-02): before any v3 number, the v2 contract (results-v2
-bytecode, `../magis-v2` worktree at e0c98cc) is re-simulated at the same two blocks with the new
+bytecode, `../iotpay-v2` worktree at c19) is re-simulated at the same two blocks with the new
 nodes and compared with `costs_2026-10-14.json`. If any value differs, P4 stops.** "Differs" is
 judged on execution gas: the 2026-10-14 table, like this script, used random throwaway keys and
 serviceRefs, so its calldata contained a random number of zero bytes (4 gas each instead of 16).
@@ -40,7 +40,7 @@ Outputs (new files only; costs_2026-10-14.* and v3_table27.csv are never touched
   experiments/analysis/v3_1_p4_validation.csv   v2 at the reference blocks vs 2026-10-14
   experiments/analysis/v3_1_p4_gas.csv          gas per operation, v3 and single-sig baseline
   experiments/analysis/v3_1_p4_costs.csv        cost per operation (median / p10 / p90), EUR
-  experiments/analysis/v3_1_p4_table27.csv      the Table 27 rows: v2 (2026-10-14) vs v3 (simulated)
+  experiments/analysis/v3_1_p4_table27.csv      the mainnet cost-table rows: v2 (2026-10-14) vs v3 (simulated)
   experiments/analysis/v3_1_p4.json             everything else (nodes, blocks, reps, L1 samples)
 """
 
@@ -71,7 +71,7 @@ from shared.voucher import Voucher  # noqa: E402
 OUT = REPO_ROOT / "experiments" / "analysis"
 REF_JSON = OUT / "costs_2026-10-14.json"
 ARTIFACTS = {
-    "v2": REPO_ROOT.parent / "magis-v2" / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json",
+    "v2": REPO_ROOT.parent / "iotpay-v2" / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json",
     "v3": REPO_ROOT / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json",
     "single_sig_payout": REPO_ROOT / "contracts" / "out" / "SingleSigPayoutChannel.sol" / "SingleSigPayoutChannel.json",
 }
@@ -324,7 +324,7 @@ def main(argv: list[str] | None = None) -> int:
     cdf = pd.DataFrame(cost_rows)
     cdf.to_csv(OUT / "v3_1_p4_costs.csv", index=False)
 
-    # Table 27 rows: v2 from the 2026-10-14 table, v3 simulated (replaces the Δ-method v3_table27.csv)
+    # Mainnet cost-table rows: v2 from the 2026-10-14 table, v3 simulated (replaces the Δ-method v3_table27.csv)
     t27 = []
     old = pd.read_csv(OUT / "costs_2026-10-14.csv")
     names = {"settle": "settle", "settle (first on channel)": "settle (first on channel)",

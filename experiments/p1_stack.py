@@ -1,16 +1,16 @@
 """v3.1 G4 stack: the profile gateways side by side, one per gateway + merchant-role pair.
 
     python experiments/p1_stack.py start | status | stop
-    python experiments/p1_stack.py pi-config            # the Pi's per-pair overlays (~/magis/.env.g4.<pair>)
+    python experiments/p1_stack.py pi-config            # the Pi's per-pair overlays (~/iotpay/.env.g4.<pair>)
     python experiments/p1_stack.py sync-pi              # PC tree -> Pi (bundle + uncommitted files), sha check
     python experiments/p1_stack.py check --block P1     # the pre-flight checklist of docs/experiment-day-v3_1.md §6
 
   pair         profile (id in every CSV row)  gateway (PC)  merchant role (Pi)                  role
-  ev           ev_charging_scaled             :8020         magis-merchant            :8100     charger operator
-  toll         toll_scaled                    :8021         magis-merchant@toll       :8110     toll operator
-  sensor       sensor_data_scaled (D1)        :8022         magis-merchant@sensor     :8120     the sensor (seller-first)
-  agent        agent_compute_scaled (D1)      :8023         magis-merchant@agent      :8130     edge server
-  sensorfault  sensor_data_scaled             :8024         magis-merchant@sensorfault :8121    DISHONEST sensor (D2, P3 only)
+  ev           ev_charging_scaled             :8020         iotpay-merchant            :8100     charger operator
+  toll         toll_scaled                    :8021         iotpay-merchant@toll       :8110     toll operator
+  sensor       sensor_data_scaled (D1)        :8022         iotpay-merchant@sensor     :8120     the sensor (seller-first)
+  agent        agent_compute_scaled (D1)      :8023         iotpay-merchant@agent      :8130     edge server
+  sensorfault  sensor_data_scaled             :8024         iotpay-merchant@sensorfault :8121    DISHONEST sensor (D2, P3 only)
 
 Every gateway reads the one repo `.env` (keys stay there) plus per-pair overrides; the merchant
 address of each pair comes from that merchant's own /health over the gateway's mTLS client
@@ -42,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-STATE_DIR = Path(tempfile.gettempdir()) / "magis-g4"
+STATE_DIR = Path(tempfile.gettempdir()) / "iotpay-g4"
 RESULTS = REPO_ROOT / "experiments" / "results"
 
 CFG: dict[str, Any] = {
@@ -62,12 +62,12 @@ if os.environ.get("G4_CONFIG"):
     CFG.update(json.loads(Path(os.environ["G4_CONFIG"]).read_text(encoding="utf-8")))
 
 PAIRS: dict[str, dict[str, Any]] = {
-    "ev": {"profile": "ev_charging_scaled", "port": 8020, "merchant_port": 8100, "unit": "magis-merchant"},
-    "toll": {"profile": "toll_scaled", "port": 8021, "merchant_port": 8110, "unit": "magis-merchant@toll"},
-    "sensor": {"profile": "sensor_data_scaled", "port": 8022, "merchant_port": 8120, "unit": "magis-merchant@sensor"},
-    "agent": {"profile": "agent_compute_scaled", "port": 8023, "merchant_port": 8130, "unit": "magis-merchant@agent"},
+    "ev": {"profile": "ev_charging_scaled", "port": 8020, "merchant_port": 8100, "unit": "iotpay-merchant"},
+    "toll": {"profile": "toll_scaled", "port": 8021, "merchant_port": 8110, "unit": "iotpay-merchant@toll"},
+    "sensor": {"profile": "sensor_data_scaled", "port": 8022, "merchant_port": 8120, "unit": "iotpay-merchant@sensor"},
+    "agent": {"profile": "agent_compute_scaled", "port": 8023, "merchant_port": 8130, "unit": "iotpay-merchant@agent"},
     "sensorfault": {"profile": "sensor_data_scaled", "port": 8024, "merchant_port": 8121,
-                    "unit": "magis-merchant@sensorfault"},
+                    "unit": "iotpay-merchant@sensorfault"},
     # P3 "attestor agrees" (author, 2026-12-02): attestors whose own meter runs at the trial's rate
     # (MERCHANT_RATE_SWITCH=1), on THIS PC, plain HTTP on 127.0.0.1, throwaway keys
     # (experiments/rate_attestors.py); never on the Pi. merchant_location = pc_rate_attestor.
@@ -80,7 +80,7 @@ PC_LOCATION = "pc_rate_attestor"
 
 def plain(pair: str) -> bool:
     return bool(CFG["merchant_plain_http"] or PAIRS[pair].get("pc_local"))
-PI_REPO = "~/magis"
+PI_REPO = "~/iotpay"
 SYNC_DIRS = ("device", "shared", "config", "merchant", "experiments", "gateway", "deploy", "scripts")
 HASHED = ("device", "shared", "config", "merchant")  # the code that runs on the Pi
 
@@ -318,7 +318,7 @@ def pi_config() -> None:
             lines["SENSOR_ADDRESS"] = ms[pair]["address"]
         text = "".join(f"{k}={v}\n" for k, v in lines.items())
         ssh(f"cd {PI_REPO} && umask 077 && printf {shlex.quote(text)} > {CFG['overlay_prefix']}.{pair}")
-        say(f"  ~/magis/{CFG['overlay_prefix']}.{pair}: " + " ".join(f"{k}={v}" for k, v in lines.items()))
+        say(f"  ~/iotpay/{CFG['overlay_prefix']}.{pair}: " + " ".join(f"{k}={v}" for k, v in lines.items()))
 
 
 def tree_sha(root: Path, dirs: tuple[str, ...] = HASHED) -> str:
@@ -333,7 +333,7 @@ def tree_sha(root: Path, dirs: tuple[str, ...] = HASHED) -> str:
     return h.hexdigest()[:16]
 
 
-PI_SHA = ("cd ~/magis && ./venv/bin/python -c \"import hashlib,pathlib;r=pathlib.Path('.');h=hashlib.sha256()\n"
+PI_SHA = ("cd ~/iotpay && ./venv/bin/python -c \"import hashlib,pathlib;r=pathlib.Path('.');h=hashlib.sha256()\n"
           "for d in {dirs}:\n"
           " for f in sorted((r/d).rglob('*'),key=lambda x:x.as_posix()):\n"
           "  if f.is_file() and f.suffix in ('.py','.json') and '__pycache__' not in f.parts and 'keystore' not in f.parts and not f.name.startswith('test_'):\n"
@@ -357,7 +357,7 @@ def sync_pi() -> None:
     with tempfile.TemporaryDirectory() as td:
         b = Path(td) / "g4.bundle"
         subprocess.run(["git", "bundle", "create", str(b), branch], cwd=REPO_ROOT, check=True, capture_output=True)
-        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", str(b), "magis-pi:/tmp/g4.bundle"], check=True)
+        subprocess.run(["scp", "-q", "-o", "BatchMode=yes", str(b), "iotpay-pi:/tmp/g4.bundle"], check=True)
     # untracked Pi files that the new commit tracks would block the checkout: move them aside (kept)
     # The Pi's tracked-file changes are the previous sync's copies of then-uncommitted PC files; once
     # the author commits them, checkout refuses to overwrite them. Stash (recoverable), never discard.

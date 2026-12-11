@@ -7,7 +7,7 @@ For the v3 flow (merchant as its own service) see docs/merchant-deploy.md.
 
     python scripts/e2e_m1.py
 
-CLAUDE.md's M1 is "done when one command produces a `Settled` event and prints
+Milestone M1 is "done when one command produces a `Settled` event and prints
 t0-t4". This is that command. Everything runs on one box against anvil, all
 three signers are local keys, and the transport is a real HTTP POST over
 loopback - M2 is what moves the device leg onto the Pi, at which point only the
@@ -29,7 +29,7 @@ What it does, in order:
     decomposition, and the gas numbers.
 
 The one mark that is not yet what it will be: t0-t4 all come from this
-machine's clock, so the clock-skew warning in CLAUDE.md does not bite here. It
+machine's clock, so the clock-skew caveat does not bite here. It
 bites from M2 onward, and the round-trip this script prints is the sanity check
 that catches it.
 
@@ -345,7 +345,7 @@ def report(
     t0, t1 = result["t0"], result["t1"]
     t2, t3, t4, t5 = result["t2"], result["t3"], result["t4"], result["t5"]
 
-    print("\n--- marks (CLAUDE.md, Instrumentation) ---------------------------")
+    print("\n--- marks (instrumentation t0-t4) ---------------------------------")
     rows = [
         ("t0", "device ", "sensor event fires", t0),
         ("t1", "device ", "voucher signed", t1),

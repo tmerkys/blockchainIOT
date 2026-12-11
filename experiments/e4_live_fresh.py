@@ -12,7 +12,7 @@ v3 channel, so each trial starts from the same state as the local sweep: paid = 
 merchant history, the gateway policy seeing the channel for the first time.
 
 The Pi runs the unmodified `experiments/e4_sweep.py --live` (one trial per call:
-`--sizes S --positions P --reps 1`) with the V3 overlay (`~/magis/.env.e2.V3`: TLS, mTLS
+`--sizes S --positions P --reps 1`) with the V3 overlay (`~/iotpay/.env.e2.V3`: TLS, mTLS
 merchant, receipts verified) and `CHANNEL_ADDRESS` overridden for that trial. Hold path
 only: the trials themselves send no transaction; the only spend is the channel opens.
 Trial order is shuffled with a recorded seed. Output: experiments/results/e4_livefresh_<utc>.csv
@@ -44,7 +44,7 @@ from experiments.e4_sweep import FIELDS  # noqa: E402
 from experiments.runner import ssh, ssh_argv  # noqa: E402
 
 CHANNELS_FILE = REPO_ROOT / "experiments" / "results" / "e4_fresh_channels.json"
-PI_REPO = "~/magis"
+PI_REPO = "~/iotpay"
 PI_OUT = "/tmp/e4fresh"
 STATE = e2_stack.STATE_DIR / "e4fresh-gateway.json"
 EXTRA = ["trial_order", "rep_index", "channel", "open_tx", "seed", "wifiPowersave", "cpuGovernor", "commit",

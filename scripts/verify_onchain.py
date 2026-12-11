@@ -35,9 +35,9 @@ from scripts.e2e_m1 import load_env  # noqa: E402
 from scripts.m2_setup import load_artifact  # noqa: E402
 from shared.rpc import rpc_host  # noqa: E402
 
-# The legacy v2 contract (E2 V0) and its results-v2 build artifact (worktree ../magis-v2).
+# The legacy v2 contract (E2 V0) and its results-v2 build artifact (worktree ../iotpay-v2).
 LEGACY_V2_CONTRACT = "0xb746530c7e38aB163dE7238f70FE1e91c5E14bF9"
-LEGACY_V2_ARTIFACT = REPO_ROOT.parent / "magis-v2" / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json"
+LEGACY_V2_ARTIFACT = REPO_ROOT.parent / "iotpay-v2" / "contracts" / "out" / "PaymentChannel.sol" / "PaymentChannel.json"
 
 
 def check(w3: Web3, contract: Any, *, tx: str, channel: str, nonce: int, amount: int) -> list[str]:

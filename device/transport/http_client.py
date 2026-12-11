@@ -22,9 +22,9 @@ the same clock `sensor.py` stamps `t0` on. The reported H1 latency is therefore
 
 The gateway's own `t2`-`t5` still come back in the response and are still worth
 having — differences *among* them share the gateway's clock and are equally
-exact, which is what lets ch. 4 decompose inclusion time out of the total. The
+exact, which is what lets the analysis decompose inclusion time out of the total. The
 only quantities that cross the clock boundary are `clock_offset_ns()` (an
-estimate, reported as the skew sanity check CLAUDE.md asks for and never
+estimate, reported as the skew sanity check the study asks for and never
 subtracted from anything) and nothing else.
 """
 
@@ -128,11 +128,11 @@ class DeviceMarks:
     def reported_latency_ns(
         self, t0_mono_ns: int, t4: float | None, t6: float | None
     ) -> int | None:
-        """CLAUDE.md's `t4 - t0`: sensor event to block inclusion.
+        """The reported `t4 - t0`: sensor event to block inclusion.
 
         `t4_dev - t0` is the device-clock span from the sensor event to the
         reply landing, but the reply is sent at `t6`, not `t4` — so it carries
-        the gateway's confirmation wait, which CLAUDE.md scores as `t5 - t4`
+        the gateway's confirmation wait, which the study scores as `t5 - t4`
         and explicitly keeps out of the reported number.
 
         Subtracting `t6 - t4` fixes that without reintroducing skew: it is a
@@ -153,7 +153,7 @@ class DeviceMarks:
         The usual four-timestamp estimator: with the outbound and return legs
         assumed symmetric, the mean of (arrival - departure) in each direction
         is the offset and the asymmetry cancels. It is a diagnostic only —
-        CLAUDE.md asks for the measured offset in `docs/measurements.md`, and
+        the measured offset is logged in `docs/measurements.md`, and
         a large one now invalidates nothing, because no reported number is a
         difference across the two clocks any more. It does still mean the two
         boxes disagree about when things happened, which is worth knowing.

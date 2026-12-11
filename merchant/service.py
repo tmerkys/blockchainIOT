@@ -1,6 +1,6 @@
 """Merchant service (v3 F3): the third signer as its own process, with its own meter.
 
-    MERCHANT_ENV_FILE=/etc/magis-merchant/merchant.env \\
+    MERCHANT_ENV_FILE=/etc/iotpay-merchant/merchant.env \\
         python -m uvicorn merchant.service:app --host 0.0.0.0 --port 8100
 
 The merchant key lives only in this service's env file (mode 600, owned by the
@@ -330,7 +330,7 @@ def _allowed(host: str | None, allowed: list[str]) -> bool:
 
 
 def create_app(merchant: Merchant) -> FastAPI:
-    app = FastAPI(title="Magis merchant", version="0.1.0")
+    app = FastAPI(title="iotpay merchant", version="0.1.0")
     app.state.merchant = merchant
 
     @app.middleware("http")
@@ -371,7 +371,7 @@ def create_app(merchant: Merchant) -> FastAPI:
         @app.post("/fault")
         def fault(req: FaultIn) -> dict[str, Any]:
             """v3.1 D2: the dishonest sensor's per-channel fault switch. Exists ONLY on an instance
-            started with MERCHANT_SENSOR_FAULT=1 (magis-merchant@sensorfault)."""
+            started with MERCHANT_SENSOR_FAULT=1 (iotpay-merchant@sensorfault)."""
             log.warning("sensor fault set: %s", req.model_dump())
             return merchant.seller.set_fault(req)
 

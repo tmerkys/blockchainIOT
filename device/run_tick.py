@@ -2,7 +2,7 @@
 
     ./venv/bin/python device/run_tick.py
 
-CLAUDE.md's M2 is "done when the same flow runs with the sensor event
+Milestone M2 is "done when the same flow runs with the sensor event
 physically originating on the Pi". This is that command. It runs on the Pi,
 holds the device key, and talks to a gateway on another machine; it deploys
 nothing, funds nothing, and never sends a transaction.
@@ -29,8 +29,8 @@ the right direction to be wrong in: it cannot flatter the result.
 
 The gateway's own t2-t5 still come back and are still used, but only in
 differences among themselves, which share the laptop's clock. The offset
-between the two machines is estimated and printed as a diagnostic (CLAUDE.md
-asks for it in `docs/measurements.md`); nothing is corrected by it.
+between the two machines is estimated and printed as a diagnostic (logged in
+`docs/measurements.md`); nothing is corrected by it.
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def report(result: dict[str, Any], signed: Any, marks: DeviceMarks) -> None:
     print(f"  round trip       t4_dev - send {ms(marks.rtt_ns)}")
     print(f"  reply wait       t4_dev - t0   {ms(wall_ns)}   (includes the confirm wait)")
     print(f"  REPORTED         t4  - t0      {ms(reported_ns)}   <- the H1 number")
-    print("    = reply wait - the gateway's post-receipt hold (t6 - t4). CLAUDE.md")
+    print("    = reply wait - the gateway's post-receipt hold (t6 - t4). The study")
     print("      scores confirmation depth as t5 - t4 and keeps it out of t4 - t0.")
 
     print("\n--- gateway clock (laptop, internal spans only) -------------------")
@@ -153,7 +153,7 @@ def report(result: dict[str, Any], signed: Any, marks: DeviceMarks) -> None:
         print("  l1Fee               n/a (not an OP-stack chain)")
     else:
         # On Base this is often the larger half of the bill. Reporting the L2
-        # fee alone is the understatement CLAUDE.md warns about, so the total
+        # fee alone is the understatement the paper warns about, so the total
         # is spelled out here rather than left to be added up later.
         print(f"  l1Fee (data avail.) {l1_fee:,} wei")
         if l1_gas is not None and l1_price is not None:
@@ -163,7 +163,7 @@ def report(result: dict[str, Any], signed: Any, marks: DeviceMarks) -> None:
             share = 100 * l1_fee / total if total else 0
             print(f"  TOTAL fee           {total:,} wei  ({share:.0f}% of it L1 data)")
     print("  Gas units are the reproducible figure; EUR only against one pinned")
-    print("  ETH price on one stated date (CLAUDE.md, Instrumentation).")
+    print("  ETH price on one stated date (as in the paper).")
 
     print("\n--- settlement ---------------------------------------------------")
     print(f"  tx               {result.get('txHash')}")

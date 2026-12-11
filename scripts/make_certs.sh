@@ -42,7 +42,7 @@ fi
 key() { openssl ecparam -name prime256v1 -genkey -noout -out "$1" && chmod 600 "$1"; }
 
 key ca.key
-openssl req -x509 -new -key ca.key -sha256 -days "$DAYS" -subj "/CN=magis-v3-ca" \
+openssl req -x509 -new -key ca.key -sha256 -days "$DAYS" -subj "/CN=iotpay-v3-ca" \
   -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
   -addext "keyUsage=critical,keyCertSign,cRLSign" -out ca.pem
 
@@ -59,10 +59,10 @@ issue() {  # name CN extfile-lines
 SERVER="basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth"
 CLIENT="basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth"
 
-issue gateway "magis-gateway" "$SERVER\nsubjectAltName=IP:$GATEWAY_IP,IP:127.0.0.1,DNS:localhost"
-issue merchant "magis-merchant" "$SERVER\nsubjectAltName=IP:$MERCHANT_IP,IP:127.0.0.1,DNS:localhost"
-issue gateway-client "magis-gateway-client" "$CLIENT"
-issue device-client "magis-device-client" "$CLIENT"
+issue gateway "iotpay-gateway" "$SERVER\nsubjectAltName=IP:$GATEWAY_IP,IP:127.0.0.1,DNS:localhost"
+issue merchant "iotpay-merchant" "$SERVER\nsubjectAltName=IP:$MERCHANT_IP,IP:127.0.0.1,DNS:localhost"
+issue gateway-client "iotpay-gateway-client" "$CLIENT"
+issue device-client "iotpay-device-client" "$CLIENT"
 rm -f ca.srl
 
 for c in gateway merchant gateway-client device-client; do

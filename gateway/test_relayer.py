@@ -29,7 +29,7 @@ CHAIN_ID = 84532  # Base Sepolia
 PAYMENT_CHANNEL = "0x00000000000000000000000000000000000000cD"
 CHANNEL = "0x00000000000000000000000000000000000000AB"
 
-# keccak("settle(...)")[:4], spelled out from the ABI in CLAUDE.md rather than
+# keccak("settle(...)")[:4], spelled out from the settle() signature rather than
 # read back off the contract object - otherwise the test only proves that
 # encode_abi agrees with itself.
 SETTLE_SIGNATURE = "settle((address,uint256,uint256,bytes32,uint64),bytes,bytes,bytes)"

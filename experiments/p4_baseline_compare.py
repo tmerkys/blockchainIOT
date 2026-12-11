@@ -50,7 +50,7 @@ import p4_costs  # noqa: E402
 import throughput  # noqa: E402
 
 OUT = REPO / "experiments" / "analysis"
-V2_OUT = REPO.parent / "magis-v2" / "contracts" / "out"  # results-v2 worktree build (see scripts/verify_onchain.py)
+V2_OUT = REPO.parent / "iotpay-v2" / "contracts" / "out"  # results-v2 worktree build (see scripts/verify_onchain.py)
 
 # name: (file in the temp project, contract name, signers, repo build to compare with)
 VARIANTS: dict[str, tuple[str, str, str, Path | None]] = {
@@ -203,7 +203,7 @@ def trace(arts: dict[str, Path]) -> dict[str, Any]:
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix="magis-p4cmp-") as d:
+    with tempfile.TemporaryDirectory(prefix="iotpay-p4cmp-") as d:
         print("== 1-2. build and check (temporary project, optimizer off as in the repo)")
         b = build(Path(d))
         for k, v in b["checks"].items():

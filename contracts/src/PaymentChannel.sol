@@ -20,7 +20,7 @@ import {VoucherLib, Voucher} from "./VoucherLib.sol";
 ///         until all three cooperate. A production channel answers that with a
 ///         unilateral close plus a challenge window, during which a counterparty can
 ///         publish a higher-nonce voucher to override a stale one. That machinery is
-///         out of scope here (CLAUDE.md M4 is open / accumulate / close) and its
+///         out of scope here (milestone M4 is open / accumulate / close) and its
 ///         absence is a stated limitation of the prototype, not an oversight.
 contract PaymentChannel is VoucherLib {
     using ECDSA for bytes32;

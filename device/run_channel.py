@@ -2,7 +2,7 @@
 
     ./venv/bin/python device/run_channel.py --ticks 200
 
-CLAUDE.md's M4 is "done when amortised on-chain cost per micropayment drops by
+Milestone M4 is "done when amortised on-chain cost per micropayment drops by
 ~2 orders of magnitude, measured". This is the command that measures it.
 
 The mechanism is the whole point of the voucher design. `cumulativeAmount` is
@@ -20,7 +20,7 @@ So the comparison this script prints is between two ways of buying the same
 
 and the amortised figure is the second divided by 200. Gas units are the
 reproducible number; wei follows the gas price of the moment and EUR follows
-the ETH price of the day, which is why the gas column is the one the thesis
+the ETH price of the day, which is why the gas column is the one the study
 argues from.
 
 The 200 signatures are not free — they cost the Pi CPU time and, at M7, energy.

@@ -85,7 +85,7 @@ def test_network_term_does_not_absorb_the_confirmation_wait():
 def test_reported_latency_excludes_the_post_receipt_hold():
     """The H1 number is sensor event -> receipt, not -> reply.
 
-    CLAUDE.md scores confirmation depth separately as t5 - t4 and keeps it out
+    The study scores confirmation depth separately as t5 - t4 and keeps it out
     of the reported t4 - t0.
     """
     marks, _, t4, t6 = _marks()

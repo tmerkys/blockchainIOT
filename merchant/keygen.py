@@ -1,7 +1,7 @@
 """Generate a merchant key INTO a merchant env file, printing only the address (v3.1 G4 prep).
 
-    sudo -u merchant /opt/magis-merchant/venv/bin/python -m merchant.keygen /etc/magis-merchant/toll.env
-    sudo -u merchant /opt/magis-merchant/venv/bin/python -m merchant.keygen --address /etc/magis-merchant/toll.env
+    sudo -u merchant /opt/iotpay-merchant/venv/bin/python -m merchant.keygen /etc/iotpay-merchant/toll.env
+    sudo -u merchant /opt/iotpay-merchant/venv/bin/python -m merchant.keygen --address /etc/iotpay-merchant/toll.env
 
 Run as the `merchant` user, so the key is created by and readable only to that user. The
 env file must already exist, be owned by the running user and have mode 600; the script

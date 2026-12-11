@@ -3,7 +3,7 @@
 Import path: run from the repo root so `shared/` and `gateway/` resolve as
 namespace packages (`uvicorn gateway.api:app`).
 
-Instrumentation (CLAUDE.md, "Instrumentation"): this module owns marks t2-t5.
+Instrumentation (marks t0-t5, see the paper): this module owns marks t2-t5.
 `t0`/`t1` are the Pi's clock and ride along in the request body untouched, so
 the experiment runner can write one CSV row per settlement attempt and still
 decompose signing vs transport vs chain cost.
@@ -62,7 +62,7 @@ GAS_LIMIT_MARGIN = 1.25
 
 DEFAULT_PRIORITY_FEE_WEI = 1_000_000_000  # 1 gwei, if the node won't suggest one
 
-# Minimal ABI for the function in CLAUDE.md, "Contract, core shape". Only the
+# Minimal ABI for `PaymentChannel.settle`. Only the
 # `settle` fragment is here because that is all the relayer encodes; the full
 # ABI comes from `forge build` once the contract lands (M1).
 SETTLE_ABI: list[dict[str, Any]] = [
@@ -375,7 +375,7 @@ class RelayResult(BaseModel):
     # Cost table inputs, straight off the receipt. `l1Fee` is None on chains
     # that have no L1 data fee and must not be read as zero on the ones that
     # do - on Base it is most of the real cost, which is the understatement
-    # CLAUDE.md warns about.
+    # the paper warns about.
     blockNumber: int | None = None
     gasUsed: int | None = None
     effectiveGasPrice: int | None = None
@@ -384,7 +384,7 @@ class RelayResult(BaseModel):
     l1GasPrice: int | None = None
 
     # Instrumentation marks. t0/t1 are the device's clock, t2-t5 the gateway's;
-    # read the clock-skew warning in CLAUDE.md before subtracting across that line.
+    # read the clock-skew note in `docs/replication.md` before subtracting across that line.
     t0: float | None = None  # Pi: sensor event fires
     t1: float | None = None  # Pi: voucher signed
     t2: float | None = None  # gateway: voucher received over transport
@@ -392,10 +392,10 @@ class RelayResult(BaseModel):
     t4: float | None = None  # gateway: receipt received (included in block)
     t5: float | None = None  # gateway: N-confirmation depth reached
 
-    # Not one of CLAUDE.md's marks. Stamped by the API handler just before the
+    # Not one of the reported marks. Stamped by the API handler just before the
     # response goes back, purely so the device can pair (t2, t6) with its own
     # (send, receive) instants and estimate the clock offset between the two
-    # machines - the skew sanity check CLAUDE.md asks for from M2 onward.
+    # machines - the skew sanity check required from M2 onward.
     # Nothing is ever computed by subtracting it from a device-side mark.
     t6: float | None = None  # gateway: response handed back to the transport
 
@@ -780,7 +780,7 @@ class Relayer:
         error, so it stays a 200 with `submitted=False`.
 
         t3 is stamped *after* `send_raw_transaction` returns, matching
-        CLAUDE.md's "tx broadcast, hash returned". That puts nonce lookup, gas
+        the definition "tx broadcast, hash returned". That puts nonce lookup, gas
         estimation and signing into t3 - t2, and leaves t4 - t3 as inclusion
         time alone, which is the term the L1/L2 comparison actually turns on.
         """
@@ -824,7 +824,7 @@ class Relayer:
         result.effectiveGasPrice = receipt_int(receipt.get("effectiveGasPrice"))
         # OP-stack only (Base): the L1 data-availability fee, and the L1 gas and
         # price it is computed from. On Base this is most of the real cost — the
-        # understatement CLAUDE.md warns about — and it arrives as a hex string.
+        # understatement the paper warns about — and it arrives as a hex string.
         result.l1Fee = receipt_int(receipt.get("l1Fee"))
         result.l1GasUsed = receipt_int(receipt.get("l1GasUsed"))
         result.l1GasPrice = receipt_int(receipt.get("l1GasPrice"))

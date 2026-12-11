@@ -59,11 +59,11 @@ from shared.rpc import provider_of, rpc_host  # noqa: E402  (exp/rpc)
 
 RESULTS_DIR = REPO_ROOT / "experiments" / "results"
 
-PI_ALIAS = "magis-pi"
+PI_ALIAS = "iotpay-pi"
 """~/.ssh/config host. Its HostName is the mDNS name; the runner overrides
 HostName with a per-interface IP and pins the host key to the mDNS name."""
-PI_HOSTKEY_ALIAS = "magis-pi.local"
-PI_REPO = "~/magis"
+PI_HOSTKEY_ALIAS = "iotpay-pi.local"
+PI_REPO = "~/iotpay"
 
 TRANSPORTS = {
     # condition: (interface measured, interface taken down)
@@ -104,7 +104,7 @@ SESSION_COLUMNS = [
     "cpuGovernor",
 ]
 """`wifiPowersave` and `cpuGovernor` were added after the first M5 pair
-(02b8bb5); those CSVs lack them and ran with NM `default` / `ondemand`."""
+(c07); those CSVs lack them and ran with NM `default` / `ondemand`."""
 RECORD_COLUMNS = [
     "run", "status", "error", "iface",
     "t0_wall", "t1_wall", "signing_ms", "rtt_ms", "latency_ms", "network_ms", "clock_offset_ms",
@@ -114,7 +114,7 @@ RECORD_COLUMNS = [
     "cpu_sign_ms", "cpu_countersign_ms", "cpu_device_ms",
 ]
 """Must match `device/run_batch.py:build_record()` key for key; checked per row.
-The three `cpu_*` columns were added after the M5 L2/L1 sessions (a0ea140);
+The three `cpu_*` columns were added after the M5 L2/L1 sessions (c10);
 earlier CSVs lack them."""
 
 # --- exp/rpc ------------------------------------------------------------------
@@ -389,7 +389,7 @@ def run_session(args: argparse.Namespace, meta: dict[str, Any]) -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M5: N settled runs for one condition.")
     parser.add_argument("--transport", choices=[*TRANSPORTS, "ble"], required=True)
-    parser.add_argument("--n", type=int, default=30, help="runs (CLAUDE.md: N>=30)")
+    parser.add_argument("--n", type=int, default=30, help="runs (study design: N>=30)")
     parser.add_argument("--gateway", default="https://127.0.0.1:8000", help="gateway URL, laptop side (v3 F4: https)")
     parser.add_argument("--gap-min", type=float, default=None, help="default: per chain")
     parser.add_argument("--gap-max", type=float, default=None, help="default: per chain")
@@ -433,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.transport == "ble":
         raise SystemExit("BLE transport is not implemented yet (device/transport/ble_client.py)")
     if args.n < 30 and not args.allow_dirty:
-        say(f"note: n={args.n} is below CLAUDE.md's N>=30 for a reported condition")
+        say(f"note: n={args.n} is below the study's N>=30 for a reported condition")
 
     meta = preflight(args)
     run_session(args, meta)

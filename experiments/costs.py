@@ -9,10 +9,10 @@ prices. So the cost table is
 
     cost = gas units (per chain) x gas price (mainnet, one date) x ETH/EUR (same date)
 
-with gas units primary (reproducible) and EUR secondary (CLAUDE.md).
+with gas units primary (reproducible) and EUR secondary (as in the paper).
 
 Everything mainnet here is **read-only** — `eth_simulateV1`, `eth_feeHistory`,
-`eth_call`. No key holds mainnet funds, nothing is broadcast. (CLAUDE.md's
+`eth_call`. No key holds mainnet funds, nothing is broadcast. (The project rule
 "no mainnet, ever" is about transactions and real funds; reading public price
 data was approved explicitly on 2026-10-14.)
 
@@ -97,7 +97,7 @@ MEASURED_BY_VERSION: dict[str, dict[str, dict[str, int]]] = {
         "eth-sepolia": {"deploy": 14_375_662, "open_first": 694_887,
                         "settle_first_newmerchant": 467_793, "settle": 88_365},
     },
-    # v3 = F1 + consent deadline, commit 0ad7f39, E1 real txs on Base Sepolia 2026-11-30
+    # v3 = F1 + consent deadline, commit c22, E1 real txs on Base Sepolia 2026-11-30
     # (experiments/results/e1_base-sepolia_20261130T173514Z-300acc.csv, contract 0xA389…6ad8).
     "v3": {
         "base-sepolia": {"deploy": 2_290_527, "open_first": 195_968, "open": 178_868,
@@ -307,7 +307,7 @@ def base_l1_fees(hours: float = 24) -> dict[str, dict[str, float]]:
 
 def eth_eur(day: date) -> float:
     url = f"https://api.coingecko.com/api/v3/coins/ethereum/history?date={day:%d-%m-%Y}&localization=false"
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "magis-thesis"}), timeout=30) as r:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "iotpay-costs"}), timeout=30) as r:
         return float(json.load(r)["market_data"]["current_price"]["eur"])
 
 

@@ -2,7 +2,7 @@
 
     python scripts/h2_live.py
 
-CLAUDE.md's M6 asks for the Foundry abuse suite "plus a live attempt from the
+Milestone M6 asks for the Foundry abuse suite "plus a live attempt from the
 running gateway with the device signature stripped". This is that attempt, and
 it is deliberately two attempts, because the two answer different questions.
 

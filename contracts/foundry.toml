@@ -16,7 +16,7 @@ depth = 50
 fail_on_revert = true
 show_metrics = true
 
-# Paper profile: the numbers reported in the paper/thesis. Fixed fuzz seed (the
+# Paper profile: the numbers reported in the paper. Fixed fuzz seed (the
 # invariant campaign draws from it). Not bit-for-bit reproducible with the default
 # fuzz dictionary in forge 1.8.1: see docs/invariants.md, "Reproducibility".
 [profile.paper.invariant]

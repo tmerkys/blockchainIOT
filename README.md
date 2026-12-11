@@ -1,85 +1,101 @@
-# IoT L2 micropayments — thesis prototype
+# Gateway-relayed IoT micropayments on an Ethereum L2 — research artefact
 
-Artifact for the master's thesis *"Blokų grandinės pagrindu veikiantys finansiniai atsiskaitymai tarp
-IoT įrenginių"*. A Raspberry Pi 4 signs EIP-712 payment vouchers for a simulated EV-charging session;
-a gateway on a laptop relays them to a 3-of-3 `PaymentChannel` contract on Base Sepolia (L2) or
-Ethereum Sepolia (L1) and pays the gas. The device never holds chain state or ETH, and the gateway
+Artefact for an anonymous submission. A Raspberry Pi 4 signs EIP-712 payment vouchers; a gateway
+relays them to a 3-of-3 `PaymentChannel` contract on Base Sepolia (L2) or Ethereum Sepolia (L1) and pays
+the gas. Funds are released only with the device, gateway and merchant signatures, and only to a payout
+address fixed when the channel is opened. The device never holds chain state or ETH, and the gateway
 cannot move funds on its own signature.
 
-- **Spec and hypotheses:** [`CLAUDE.md`](CLAUDE.md) (H1 latency/cost, H2 security/throughput).
-- **Lab log — every run, commit and decision:** [`docs/measurements.md`](docs/measurements.md).
-- **Results summary for the thesis text:** [`docs/thesis-brief.md`](docs/thesis-brief.md).
-- **Results:** tags `results-v1` (H1/H2), `results-v2` (RPC, finality, concurrency) and
-  `results-v3` (security revision: payout, policy, merchant service, TLS, signed receipts; report
-  [`docs/report_v3.md`](docs/report_v3.md), spec [`docs/prototype_v3_spec.md`](docs/prototype_v3_spec.md)).
-  Raw data in `experiments/results/`, statistics and figures in `experiments/analysis/`. Older
-  results are reproduced from their tags; the code has no legacy modes.
-- **v3.1 (service profiles `toll`, `sensor_data`, `agent_compute`; experiment day P1–P6, 2026-12-02):**
-  report [`docs/report_v3_1.md`](docs/report_v3_1.md) (Lithuanian), spec
-  [`docs/prototype_v3_1_spec.md`](docs/prototype_v3_1_spec.md), plan
-  [`docs/experiment-day-v3_1.md`](docs/experiment-day-v3_1.md). Data `experiments/results/v31_*`,
-  analysis `experiments/analysis/v3_1_*`. Tag `results-v3.1` not created yet (author).
-- **Replication guide (v3, v3.1):** [`docs/replication.md`](docs/replication.md).
+Testnets only. No mainnet keys, funds or transactions; the mainnet-priced cost table uses read-only RPC.
 
-Testnets only. No mainnet keys, funds or transactions; the mainnet cost table uses read-only RPC.
+## Where the paper's numbers come from
+
+| Paper | Contract | Data | Report / analysis |
+|---|---|---|---|
+| Table III, Fig. 2: latency L2 vs L1 (pre-Denim) | v2 | `experiments/results/` (v1 sessions) | `experiments/analyze.py` → `experiments/analysis/` |
+| Dedicated vs public RPC, Table IV: finality (pre-Denim) | v2 | `experiments/results/` (v2 sessions) | `experiments/analyze.py` |
+| Throughput, K = 1–8 parallel channels (pre-Denim) | v2 | `experiments/results/` (v2 sessions) | `experiments/analyze.py` |
+| Table V top: ablation of the off-chain protections (post-Denim) | v3 | `experiments/results/` (v3 E2) | `experiments/analyze_v3.py`, `docs/report_v3.md` |
+| Over-reporting by the device (post-Denim) | v3 | `experiments/results/` (v3 E4) | `docs/report_v3.md` |
+| Table V bottom: service profiles; Table VII: 45 violation trials (post-Denim) | v3 | `experiments/results/v31_*` | `experiments/analyze_v3_1.py`, `docs/report_v3_1.md` |
+| Table VI: mainnet-priced cost; 3-of-3 vs single-signature gas | v3 | `experiments/analysis/v3_1_*` | `experiments/p4_costs.py` |
+| Gateway work per voucher (single-sig / v2 / v3) | v3 | `experiments/analysis/v3_1_*` | `experiments/p5_throughput.py` |
+| Unit tests (75) and abuse cases | v3 | `forge_test_output.txt` | `contracts/test/` |
+| Invariant suite (I1–I6, 400,000 calls) and mutation check (9/9) | v3 | `experiments/results/invariant_*`, `mutation_*` | `docs/invariants.md` |
+
+"v2" is the 3-of-3 contract without the payout address (funds go to the merchant's signing address);
+"v3" adds the immutable payout with the merchant's signed consent. Base Sepolia moved from 2 s to 200 ms
+blocks (Denim upgrade) on 2026-10-21: v2 data are pre-Denim, v3 data are post-Denim, and the two are not
+compared as like-for-like (see the paper, Section IV).
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `contracts/` | Foundry project: `PaymentChannel.sol`, `VoucherLib.sol`, tests incl. the H2 abuse suite; `test/baseline/SingleSigChannel.sol` is a test-only single-signature baseline for the throughput comparison |
+| `contracts/` | Foundry project: `PaymentChannel.sol`, `VoucherLib.sol`; unit tests incl. the gateway-abuse suite; invariant handler and properties; `test/baseline/SingleSigChannel.sol` is a test-only single-signature baseline for the gas comparison |
 | `shared/voucher.py` | canonical EIP-712 voucher, shared by device and gateway |
-| `device/` | runs on the Pi: key generation, agent, simulated kWh meter, HTTP transport, `run_batch.py` (experiment leg) |
+| `device/` | runs on the Pi: key generation, agent, simulated meter, HTTP(S) transport, `run_batch.py` |
 | `gateway/` | FastAPI gateway: verify, policy (service profile, token bucket), ask the merchant, co-sign, submit, signed receipt |
-| `merchant/` | v3 merchant service (own process and Linux user on the Pi, own meter, mTLS); deployment in `docs/merchant-deploy.md` |
-| `config/service_profiles.json` | service profiles: `ev_charging`, `toll`, `sensor_data` (seller-first), `agent_compute`, and their `*_scaled` testnet variants |
-| `scripts/` | `setup_contracts_lib.sh` (pinned Solidity libs), `verify_build.py`, `m2_setup.py`, `gateway_serve.py`, `make_certs.sh`, `verify_onchain.py`, `clock_probe.py`, H2 live attack |
-| `experiments/` | v1/v2: `runner.py`, `analyze.py`, `costs.py`, `throughput.py`; v3: `e2_stack.py`, `e2_run.py`, `e4_sweep.py`, `e4_live_fresh.py`, `analyze_v3.py`; v3.1: `p1_stack.py`, `runner_v3_1.py` (P1/P2/P6), `p3_violations.py`, `rate_attestors.py`, `p4_costs.py`, `p5_throughput.py`, `preflight_v3_1.py`, `analyze_v3_1.py` |
+| `merchant/` | merchant/attestor service (own process and Linux user on the Pi, own meter, mTLS); deployment in `docs/merchant-deploy.md` |
+| `config/service_profiles.json` | service profiles `ev_charging`, `toll`, `sensor_data` (seller-first), `agent_compute`, and their `*_scaled` testnet variants |
+| `scripts/` | `setup_contracts_lib.sh` (pinned Solidity libraries), `verify_build.py`, `m2_setup.py`, `gateway_serve.py`, `make_certs.sh`, `verify_onchain.py` (independent RPC check), `clock_probe.py`, live gateway attack |
+| `experiments/` | pre-Denim: `runner.py`, `analyze.py`, `costs.py`, `throughput.py`; v3: `e2_stack.py`, `e2_run.py`, `e4_sweep.py`, `e4_live_fresh.py`, `analyze_v3.py`; service profiles: `p1_stack.py`, `runner_v3_1.py`, `p3_violations.py`, `rate_attestors.py`, `p4_costs.py`, `p5_throughput.py`, `preflight_v3_1.py`, `analyze_v3_1.py` |
+| `docs/` | reports, specifications, replication guide, invariant-suite description |
 
 ## Reproduce
 
-**Prerequisites:** Python 3.11, Foundry, a Raspberry Pi 4 on the same LAN as the laptop (Ethernet and
-WiFi), SSH access to it (`magis-pi` host alias), testnet ETH for the gateway and funder keys.
+**Contract only (no hardware, no keys):**
 
 ```bash
-# laptop
+bash scripts/setup_contracts_lib.sh --verify   # pinned forge-std v1.16.2 and OpenZeppelin v5.7.0, build
+(cd contracts && forge test -vv)               # unit tests, abuse cases, payout cases
+```
+
+The invariant campaign, its reproducibility profile and the mutation check are described, with their
+exact commands and settings, in [`docs/invariants.md`](docs/invariants.md).
+
+**Full testbed.** Prerequisites: Python 3.11, Foundry, a gateway machine (a Windows PC in our runs) and a
+Raspberry Pi 4 on the same LAN (Ethernet and WiFi), SSH access to the Pi, testnet ETH for the gateway and
+funder keys.
+
+```bash
+# gateway machine
 python -m venv venv && venv/Scripts/pip install -r requirements.txt   # venv/bin/ on Linux/macOS
-bash scripts/setup_contracts_lib.sh --verify  # contracts/lib/ is gitignored: pinned forge-std v1.16.2 and
-                                              # OpenZeppelin v5.7.0 (tag + commit), build, compare with the
-                                              # deployed v3 contract (read-only RPC)
-(cd contracts && forge test -vv)
 cp .env.example .env          # fill in RPC, chain id and testnet keys; see comments in the file
 
-# Pi (clone of this repo at ~/magis, same commit as the laptop)
+# Pi (clone of this repository, same commit as the gateway machine)
 python -m venv venv && ./venv/bin/pip install -r requirements.txt
 ./venv/bin/python device/keygen.py --write-env   # key generated on the Pi, never leaves it
 
-# laptop: deploy the contract and open the Pi's channel, then start the gateway
+# gateway machine: deploy the contract and open the Pi's channel, then start the gateway
 python scripts/m2_setup.py --device-address 0xTHE_PI_ADDRESS
 python scripts/gateway_serve.py                  # --env-file .env.sepolia for the L1 baseline
 ```
 
-Before each session: chrony on the Pi and a synced laptop clock (`w32tm /resync` on Windows); for the
-"controlled" configuration, WiFi power save off and the Pi's CPU governor set to `performance`
-(it resets on reboot). The runner records both per row.
+Before each session: chrony on the Pi and a synced clock on the gateway machine (`w32tm /resync` on
+Windows). The reported latency uses one clock per interval and does not depend on clock
+synchronisation; the clock offset is logged only as a diagnostic. For the "controlled" configuration,
+turn WiFi power save off and set the Pi's CPU governor to `performance` (it resets on reboot). The runner
+records both per row.
+
+Pre-Denim flow (v2 contract):
 
 ```bash
 python experiments/runner.py --transport eth  --n 30   # one CSV per session in experiments/results/
 python experiments/runner.py --transport wifi --n 30
-python experiments/runner.py --experiment tp --transport wifi --n 30 --gap-min 0 --gap-max 0  # H2 burst
+python experiments/runner.py --experiment tp --transport wifi --n 30 --gap-min 0 --gap-max 0   # sequential throughput
 
-python experiments/analyze.py          # summary.csv, tests.csv, figures
-python experiments/costs.py --date 2026-10-14   # mainnet-priced cost table (read-only RPC)
-python experiments/throughput.py       # H2: 3-of-3 vs single-signature baseline
-python scripts/h2_live.py              # H2: live attack from the gateway (expected to fail)
+python experiments/analyze.py                    # summary.csv, tests.csv, figures
+python experiments/costs.py --date 2026-10-14    # mainnet-priced cost table (read-only RPC)
+python experiments/throughput.py                 # 3-of-3 vs single-signature baseline
+python scripts/h2_live.py                        # live attack from the gateway (expected to revert)
 ```
 
-Every session is logged in `docs/measurements.md` with the commit both machines ran. The commands
-above are the v1/v2 flow; the v3 setup (merchant service, certificates, consent-based `open()`) and
-experiments E1–E5 are in [`docs/replication.md`](docs/replication.md).
+The v3 setup (merchant service, certificates, consent-based `open()`), the v3 experiments and the
+service-profile experiments are in [`docs/replication.md`](docs/replication.md).
 
 ## Not included
 
-Bluetooth transport (no adapter), energy in joules (no power meter; CPU time is reported as a proxy),
-the regulatory analysis (H3), which is in the thesis text, and v3 E7 (merchant on a separate device).
-The v3 F6 profiles (`toll`, `sensor_data`, `agent_compute`) were added in v3.1.
+Bluetooth transport (no adapter); energy in joules (no power meter; CPU time is reported as a proxy);
+the merchant on a separate device (it runs on the Pi under a separate Linux user); finality after the
+Denim upgrade; unilateral channel close.

@@ -9,9 +9,9 @@ Testnets only. Never print, log or commit a private key: every key-moving comman
 `docs/merchant-deploy.md` checks counts, never values.
 
 ## 0. Hardware and accounts
-- Gateway PC (Windows in the thesis runs; Linux works) with Python 3.11 and Foundry
+- Gateway PC (Windows in the reported runs; Linux works) with Python 3.11 and Foundry
   (forge 1.8.1, solc 0.8.36 used). Raspberry Pi 4 on the same LAN (WiFi; Ethernet optional), SSH
-  alias `magis-pi`, chrony on the Pi.
+  alias `iotpay-pi`, chrony on the Pi.
 - Testnet ETH on Base Sepolia for the funder/gateway key. E2 (210 settles) + E3 + E4 live cost
   ≈ 1.6e14 + 1.2e14 wei on 2026-12-01; **read the L1 data fee on the day** (it moved ~770× between
   2026-11-30 and 2026-12-01, `docs/ai_errors.md` #10).
@@ -31,7 +31,7 @@ Expected: `IDENTICAL … 10335 / 10335 bytes`.
 
 ## 2. Pi: device
 ```bash
-git clone <repo> ~/magis && cd ~/magis && git checkout --detach results-v3
+git clone <repo> ~/iotpay && cd ~/iotpay && git checkout --detach results-v3
 python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
 ./venv/bin/python device/keygen.py --write-env       # device key generated on the Pi, never leaves it
 echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor   # resets on reboot
@@ -42,9 +42,9 @@ The device `.env` must not contain `MERCHANT_PRIVATE_KEY` (the agent refuses to 
 ## 3. Certificates, merchant service, gateway
 1. `scripts/make_certs.sh --gateway-ip <PC IP> --merchant-ip <Pi IP>` on the PC (IP SANs; fixed
    DHCP reservations). On Windows restrict `certs/` with `icacls` (`docs/merchant-deploy.md`, F4).
-2. Merchant service on the Pi as its own user, key only in `/etc/magis-merchant` (700), mTLS on
+2. Merchant service on the Pi as its own user, key only in `/etc/iotpay-merchant` (700), mTLS on
    :8100: follow `docs/merchant-deploy.md` sections 1–5 and "F4".
-3. PC `.env` from `.env.example`: RPC (one node for every compared session; the thesis used
+3. PC `.env` from `.env.example`: RPC (one node for every compared session; the reported runs used
    `base-sepolia-rpc.publicnode.com`), gateway/funder keys, `MERCHANT_ADDRESS`, `MERCHANT_URL`
    (https), `PAYOUT_ADDRESS` (a wallet whose key is on neither machine), TLS paths.
 4. Deploy and open (the merchant service signs the `OpenTerms` consent over mTLS):
@@ -72,8 +72,8 @@ The device `.env` must not contain `MERCHANT_PRIVATE_KEY` (the agent refuses to 
 | check | `python scripts/verify_onchain.py --csv <settle CSV> --rpc-var BASE_SEPOLIA_DEDICATED_RPC_URL` (a node the gateway does not use) | confirmed / mismatch per row |
 | stats | `python experiments/analyze_v3.py` | `experiments/analysis/v3_*.csv` |
 
-V0 (legacy v2) runs from `results-v2` worktrees (PC `../magis-v2` with `contracts/lib` installed,
-Pi `~/magis-v2`) on the v2 contract with a throwaway merchant key that exists only for that run;
+V0 (legacy v2) runs from `results-v2` worktrees (PC `../iotpay-v2` with `contracts/lib` installed,
+Pi `~/iotpay-v2`) on the v2 contract with a throwaway merchant key that exists only for that run;
 delete it afterwards (`docs/measurements.md`, "V0 legacy merchant key deleted").
 
 Order rules learned on the day (`docs/decisions.md`, "Experiment day design"): never send held
@@ -91,11 +91,11 @@ Branch `v3.1-profiles` (tag `results-v3.1` once the author has committed and tag
 P3 sizing in `docs/decisions.md` ("v3.1 G4"). Tests on this tree: `pytest -q` 409 passed (1 skipped),
 `forge test` 75/75.
 
-**Pi merchant roles** (in addition to §3): `cd ~/magis && sudo sh deploy/setup_v3_1_merchants.sh` adds
-`magis-merchant@{toll,sensor,agent,sensorfault}` (:8110, :8120, :8130, :8121), each its own key in its own
+**Pi merchant roles** (in addition to §3): `cd ~/iotpay && sudo sh deploy/setup_v3_1_merchants.sh` adds
+`iotpay-merchant@{toll,sensor,agent,sensorfault}` (:8110, :8120, :8130, :8121), each its own key in its own
 env file (an existing file and key are kept; only addresses are printed). Only `sensorfault` gets
 `MERCHANT_SENSOR_FAULT=1` (D2); the script fails if any Pi env file has `MERCHANT_RATE_SWITCH`. Re-run it
-after any change to `merchant/` (it copies the code to `/opt/magis-merchant/app` and restarts all five).
+after any change to `merchant/` (it copies the code to `/opt/iotpay-merchant/app` and restarts all five).
 
 **Offline (no Pi, no testnet ETH):**
 | ID | Command | Output |
@@ -114,7 +114,7 @@ after any change to `merchant/` (it copies the code to `/opt/magis-merchant/app`
 ```bash
 python experiments/p1_stack.py sync-pi          # same code hash on PC and Pi (stashes Pi changes, never discards)
 python experiments/p1_stack.py start --pairs ev,toll,sensor,agent,sensorfault
-python experiments/p1_stack.py pi-config         # per-pair overlays ~/magis/.env.g4.<pair> on the Pi
+python experiments/p1_stack.py pi-config         # per-pair overlays ~/iotpay/.env.g4.<pair> on the Pi
 python experiments/p1_stack.py check --block P1
 python experiments/runner_v3_1.py provision --block P1 --max-spend-wei 2500000000000000
 python experiments/runner_v3_1.py p1 --rounds 10 --batch 3 --seed 2026120201 --max-spend-wei 2300000000000000

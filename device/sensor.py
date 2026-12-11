@@ -2,7 +2,7 @@
 
 Stands in for the energy meter of an EV charging station. Produces one
 `SensorEvent` per charging tick, each carrying the cumulative energy delivered
-in the session so far. `t0` (the first instrumentation mark in CLAUDE.md) is
+in the session so far. `t0` (the first instrumentation mark, see the paper) is
 stamped here, at the instant the event fires, on the Pi's clock.
 
 Energy is carried as an integer count of milliwatt-hours, never a float:
@@ -80,7 +80,7 @@ class SensorEvent:
 
     t0_ns: int
     """Mark t0 — wall clock (`time.time_ns`), comparable to the gateway's marks
-    only as far as chrony keeps the two hosts in step. See CLAUDE.md."""
+    only as far as chrony keeps the two hosts in step. See `docs/replication.md`."""
 
     t0_mono_ns: int
     """Mark t0 on the monotonic clock. Immune to NTP steps, so device-local

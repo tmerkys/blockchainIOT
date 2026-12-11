@@ -105,6 +105,21 @@ def _lf(text: str) -> str:
     return text.replace("\r\n", "\n")
 
 
+def _commits_pseudonymised(now: str, tagged: str) -> bool:
+    """True when the `commits` column of `now` holds review pseudonyms (c01, c02, ...)
+    where the tagged table holds git hashes, so a byte comparison cannot match."""
+    import csv
+    import io
+    import re
+
+    def commits(text: str) -> set:
+        rows = csv.DictReader(io.StringIO(_lf(text)))
+        return {c for r in rows for c in (r.get("commits") or "").split(";") if c}
+
+    a, b = commits(now), commits(tagged)
+    return a != b and bool(a) and all(re.fullmatch(r"c\d{2}(-dir)?", c) for c in a)
+
+
 @pytest.mark.skipif(not RESULTS.exists(), reason="no committed results")
 def test_real_m5_data_is_publicnode_and_main_tables_match_results_v1(tmp_path):
     """The published (m5_) data is all publicnode, and the main tables are the
@@ -118,11 +133,21 @@ def test_real_m5_data_is_publicnode_and_main_tables_match_results_v1(tmp_path):
     assert analyze.rpc_groups(df) == []
     analyze.main(["--no-figures", "--out", str(tmp_path)])
     for name in ("summary.csv", "tests.csv"):
-        tagged = subprocess.run(
-            ["git", "show", f"results-v1:experiments/analysis/{name}"],
-            capture_output=True, text=True, check=True, cwd=RESULTS.parent.parent,
-        ).stdout
+        try:
+            shown = subprocess.run(
+                ["git", "show", f"results-v1:experiments/analysis/{name}"],
+                capture_output=True, text=True, cwd=RESULTS.parent.parent,
+            )
+        except FileNotFoundError:
+            pytest.skip("git is not available, so the results-v1 tag cannot be read")
+        if shown.returncode != 0:
+            pytest.skip(f"results-v1 tag not available (git show failed for {name}); "
+                        "e.g. an anonymised copy without git history or tags")
+        tagged = shown.stdout
         now = (tmp_path / name).read_text(encoding="utf-8")
+        if _commits_pseudonymised(now, tagged):
+            pytest.skip(f"{name}: commit hashes in the data are pseudonymised (c01, c02, ...) "
+                        "for double-blind review, so the byte comparison with results-v1 cannot match")
         assert _lf(now) == _lf(tagged), name
 
 

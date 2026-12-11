@@ -46,7 +46,7 @@ Every contract call goes through `try/catch`, so the handler never reverts; the 
 
 ## 2. Properties
 
-| ID | Property | Checked as | Thesis abuse cases it covers |
+| ID | Property | Checked as | Abuse cases it covers |
 |---|---|---|---|
 | I1 | **Conservation of funds.** Per channel, what the payout received plus what the funder got back plus what is still escrowed equals the deposit; the contract's `paid` equals what the payout received. Globally, the contract holds exactly the unspent deposits of open channels. | per channel: `ghostPaidOut + ghostRefunded + (closed ? 0 : deposit − paid) == deposit` and `ch.paid == ghostPaidOut`; global: `address(pc).balance == Σ_open (deposit − paid)` | 4 (non-monotonic amount), and every case whose success would move value |
 | I2 | **Funds go only to `payout`; the remainder only to the funder.** | `ghost_wrongRecipient == 0` (after every call, no tracked address other than the expected recipients gained balance: all actors, every payout, the other deployment, `address(0)`, the handler, `msg.sender`); `ghost_amountMismatch == 0` (payout got exactly the delta, funder exactly `deposit − amount` at close); `payout.balance == ghostPaidOut` per channel | 1, a (stolen Pi cannot redirect funds), b (payout substitution) |
@@ -55,7 +55,7 @@ Every contract call goes through `try/catch`, so the handler never reverts; the 
 | I5 | **A closed channel never changes.** | `ghost_closedMutated == 0` (no call accepted on a closed channel) and, per closed channel, the full `channels()` tuple and the payout balance equal their snapshot taken at close | 3 (replay after close) |
 | I6 | **Solvency.** The contract can always pay back every open channel's remainder. | `address(pc).balance >= Σ_open (deposit − paid)` | all (stated separately from I1 so it is visible on its own) |
 
-Thesis abuse cases, as numbered in this repository: 1–7 are the CLAUDE.md M6 cases (1 gateway-only
+Abuse cases, as numbered in this repository: 1–7 are the required M6 abuse cases (1 gateway-only
 signature, 2 forged device signature, 3 replayed voucher, 4 non-monotonic amount, 5 expired deadline,
 6 voucher from another channel, 7 voucher from another chainId); a and b are the two contract-level v3
 cases of `docs/report_v3.md` (a stolen Pi with device and merchant keys, b changing `payout`). The
@@ -76,7 +76,7 @@ breaks liveness cannot stop a single-property campaign before that property has 
 
 ## 3. Results
 
-All on 2026-12-08, forge 1.8.1, AMD Ryzen 5 5500, Windows; working tree on commit `80ed26e` plus the
+All on 2026-12-08, forge 1.8.1, AMD Ryzen 5 5500, Windows; working tree on commit `c42` plus the
 (then uncommitted) files of this work.
 
 **Paper campaign** (`experiments/results/invariant_paper_2026-12-08.txt`): profile `paper`, 2,000 runs ×

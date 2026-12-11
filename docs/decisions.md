@@ -1,6 +1,6 @@
 # Design decisions — prototype v3
 
-Decisions taken while implementing `docs/prototype_v3_spec.md`, with the reason for each.
+Decisions taken while implementing prototypes v3 and v3.1 (results in `docs/report_v3.md` and `docs/report_v3_1.md`), with the reason for each.
 Newest phase last.
 
 ## Process (2026-11-30)
@@ -74,7 +74,7 @@ Newest phase last.
 ## E2 — latency ablation: V0 must be re-measured (author's decision, 2026-11-30)
 
 - **V0 (legacy v2) is re-measured, not taken from results-v2.** It runs from a checkout of the
-  `results-v2` tag (`e0c98cc`) on the **same day and the same RPC node** as V1–V3, with the same
+  `results-v2` tag (`c19`) on the **same day and the same RPC node** as V1–V3, with the same
   controlled conditions (WiFi powersave off, `performance` governor, chrony checked), n = 30.
   The v2 contract is redeployed from that checkout for it. Its CSV gets its own prefix and is never
   pooled with results-v2 data.
@@ -92,7 +92,7 @@ Newest phase last.
   WiFi settings: power saving on (the default) and off (controlled). Report two rates per condition:
   first voucher of a session, and all later vouchers. Why: #16 showed the merchant's window is
   anchored at a session's first request, so a one-off delay on that request alone (an RPC, a TLS
-  handshake, WiFi waking from power save, with 187–518 ms spikes in the thesis data) looks like an
+  handshake, WiFi waking from power save, with 187–518 ms spikes in the study's data) looks like an
   over-report, while later delays mostly cancel out. How:
   - each `run_batch` batch is one session, so its `run == 1` row is the session's first voucher;
   - refused rows carry the refusal code in `reject_code` (added in F5);
@@ -111,10 +111,10 @@ Newest phase last.
   verification measured so far is **pure-Python ECDSA**: all v1/v2 `signing_ms`, the M7 CPU proxy,
   the smoke tests, and the ≈ 19.7 ms `t_receipt_verify_ms` of v3-S3. Gateway- and merchant-side
   signing are pure-Python too (neither venv has coincurve). Keeping it that way keeps V0–V3
-  comparable with each other and with the thesis numbers. The thesis must say so wherever signing or
+  comparable with each other and with the published numbers. The paper must say so wherever signing or
   verification time is reported, because with a C backend these costs would be far smaller.
 - **Optional final variant "V3 + coincurve" (sensitivity result, run LAST).** Same code and conditions
-  as V3, but the device runs from a **separate venv** on the Pi (`~/magis/venv-coincurve`, coincurve
+  as V3, but the device runs from a **separate venv** on the Pi (`~/iotpay/venv-coincurve`, coincurve
   installed there only), so the main venv used for V0–V3 never changes. Optionally the gateway and
   merchant get their own coincurve venvs as well, recorded per run. Reported as a sensitivity result
   next to V3, never pooled with it: it shows how much of the signing/verification cost is the
@@ -285,7 +285,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
 - **Timing allowance 0.25 s: approved as the default**, configurable per profile
   (`merchant_timing_allowance_s`). **E2 requirement:** record the false `meter_mismatch` rate (honest
   vouchers the merchant refused) under BOTH WiFi configurations, the default (power saving on) and the
-  controlled one (power saving off). The thesis data shows 187–518 ms network spikes with power saving
+  controlled one (power saving off). The study's data shows 187–518 ms network spikes with power saving
   on, above the 0.25 s allowance, so the default configuration is where false refusals would appear.
   Every E2 row already carries `merchant_location`, `merchant_ms` and the gateway's reason code;
   analysis counts `gatewayReason` starting with `meter_mismatch` per condition.
@@ -309,10 +309,10 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   bound is not met by simply refusing):
   `test_collusion_over_claim_is_bounded_per_session_not_per_voucher` (one session, 150 vouchers, 2 s
   apart, every request delayed 1.9 s) and `test_collusion_with_a_new_session_per_voucher_is_bounded_too`
-  (150 sessions, 0.2 s apart). The second fails against the pre-fix merchant (`c117521`) with exactly
+  (150 sessions, 0.2 s apart). The second fails against the pre-fix merchant (`c25`) with exactly
   the 4.32 kWh above. Honest back-to-back sessions with real gaps still work
   (`test_honest_new_sessions_after_real_gaps_are_countersigned`).
-- **Honest-merchant assumption (record for the thesis).** The merchant's meter check protects
+- **Honest-merchant assumption (record for the paper).** The merchant's meter check protects
   **the merchant against under-claims** in every case: the merchant refuses to sign less than its own
   meter shows. It protects **the funder against over-claims only if the merchant is honest**. The
   merchant is the payee (through `payout`), so a dishonest merchant gains from over-claims and would
@@ -424,7 +424,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   Variants are chosen by flags (`GATEWAY_RECEIPTS`, `VERIFY_RECEIPTS`, plain-HTTP flags) and the Pi's
   per-variant overlays.
 - **V0 merchant key:** a freshly generated throwaway "legacy merchant" key, made on the Pi and stored
-  only in the Pi's V0 config (`~/magis-v2/.env`, 600). It is used only on the existing v2 contract
+  only in the Pi's V0 config (`~/iotpay-v2/.env`, 600). It is used only on the existing v2 contract
   `0xb746…4bF9` (runtime bytecode verified identical to `results-v2`) with a new v2 channel, and is
   deleted after the day. It does not affect results: ECDSA cost and gas are independent of the key.
 - **Order rule (found in the dry run):** never send held vouchers on a channel before its settle-path
@@ -458,13 +458,13 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   4. **Nonce / resubmission memory resets.** A held voucher resent with `close` after a restart
      gets a new reading instead of the stored signature. This is harmless for funds (the contract
      enforces nonce and monotonicity), but it can now be refused.
-- **Fix (not implemented):** persist `_Chan` per channel in SQLite under `/etc/magis-merchant` or
-  `/var/lib/magis-merchant` (owner `merchant`, 600), written in the same transaction as each
+- **Fix (not implemented):** persist `_Chan` per channel in SQLite under `/etc/iotpay-merchant` or
+  `/var/lib/iotpay-merchant` (owner `merchant`, 600), written in the same transaction as each
   countersign (write-ahead), and loaded at startup. The meter's per-session state (gain, session
   start) must be persisted with it, or a restart mid-session must end the session explicitly.
   Alternative: rebuild channel totals from the chain (`paid`) on startup. That is insufficient,
   because held vouchers never reach the chain.
-- **Thesis:** a limitation of the prototype (`docs/report_v3.md`, section 9), not of the design.
+- **Paper:** a limitation of the prototype (`docs/report_v3.md`, section 9), not of the design.
 
 ## v3.1 G1 — profile `toll` (author's answers, 2026-12-02)
 
@@ -500,7 +500,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
     |device total − operator total| ≤ meter_tolerance × operator total + `merchant_allowance_units`.
     With the odometer tick the honest gap is smaller than with the fixed tick; **4.4 % is kept anyway**, it is
     derived from the stated counter error, not tuned to the measured gap.
-  - **Price:** 4e12 wei per segment (configurable). Illustrative only, at the thesis rate
+  - **Price:** 4e12 wei per segment (configurable). Illustrative only, at the study's rate
     (2,228.86 EUR/ETH, as in `experiments/analysis/v3_table27.csv`): 4e12 wei = €0.0089 per 100 m
     (€0.089/km). For G4 a `toll_scaled` profile may lower it; it must carry "scaled" in its id and in every
     CSV row.
@@ -547,7 +547,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   6. the gateway checks the device signature, the F2 policy (serviceRef, amount, rate), that the voucher
      is the offer it relayed (`offer_not_relayed`), and that `sigMerchant` recovers to the channel's merchant;
      then it countersigns and settles or holds.
-  - **Limitation (thesis): lab detour.** Buyer and sensor run on the same Pi (separate Linux users), so
+  - **Limitation (study): lab detour.** Buyer and sensor run on the same Pi (separate Linux users), so
     every reading goes Pi → PC → Pi → PC → Pi before the payment voucher; a real deployment would put them
     on different hosts.
 - **`merchant_sig_from_device` lifted only for `first_signer = seller`** (approved). For buyer-first
@@ -567,7 +567,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   - Tests: `gateway/test_sensor_flow.py::test_a_buyer_that_takes_a_reading_and_never_signs_gets_no_more`
     and `merchant/test_sensor_offer.py::test_a_buyer_that_never_pays_costs_exactly_one_reading`: the sensor's
     loss is exactly one reading per channel; paying offer n late reopens the channel.
-  - **Residual risk (thesis limitations):** (1) one reading per channel is always at risk; (2) a gateway
+  - **Residual risk (study limitations):** (1) one reading per channel is always at risk; (2) a gateway
     colluding with the buyer can report an acceptance that never happened, so the bound then relies on the
     gateway; (3) the relay record and the sensor's state are in memory only (see the restart rule below).
   - **Restarts fail closed (author's decision).** Gateway and sensor state is memory-only. A gateway restart
@@ -577,7 +577,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
     Otherwise a gateway colluding with the buyer could restart to get free readings. In this implementation the
     sensor keeps its last offer pending until the next `/offer` reports it, so in practice any gateway restart
     ends the channel. **A sensor restart puts at most one more reading at risk** (it forgets its pending offer).
-    Thesis limitation.
+    Study limitation.
 - **Buyer checks before countersigning** (`device/buyer.py`; any failure: no signature, nothing sent, state
   not advanced): `sigReading` and `sigMerchant` recover to the sensor address pinned in the buyer's env
   (`SENSOR_ADDRESS`, never from the response) → `bad_sensor_signature`; `readingHash = keccak256(reading text)`
@@ -605,7 +605,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
   spent (1 reading/s on a fresh channel: within seconds; `gateway/test_sensor_flow.py`). No merchant-meter
   comparison: the sensor is the source and the buyer counts, so `merchant_allowance_units` is not required
   for seller-first profiles.
-- **Price:** 1e12 wei per reading (configurable). Illustrative only, at the thesis rate 2,228.86 EUR/ETH:
+- **Price:** 1e12 wei per reading (configurable). Illustrative only, at the study's rate 2,228.86 EUR/ETH:
   €0.0022 per reading.
 - **Timing for P1 (author).** t0 = the buyer's offer request; the buyer also has the voucher POST instant
   (`HttpTransport.last_marks.t_send_ns`), `offer_ms` (offer round trip) and `t_reading_verify_ms` (checks
@@ -622,7 +622,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
 - **Roles.** The agent script runs in the **device role on the Pi**, like the other profiles, so P1 is
   comparable (author's point 4). The simulated **edge server** is the merchant role (merchant service on the
   Pi, its own key) and counts served requests. Unit = one served request; price 1e12 wei per request
-  (configurable; illustrative only, at the thesis rate 2,228.86 EUR/ETH: €0.0022 per request).
+  (configurable; illustrative only, at the study's rate 2,228.86 EUR/ETH: €0.0022 per request).
 - **Simulator kind `request_counter`.** The agent makes requests at `requests_per_s` = 0.5 (one per 2 s,
   the ev tick). It is the same boundary counter as toll (`device/sensor.SegmentCounter`): a tick is one more
   request served, count = floor(rate × time since session start), exact. The edge server counts with the
@@ -691,7 +691,7 @@ Author's decisions F–J (2026-12-01), as implemented. Changes from my proposal 
 - **D1, scaled prices:** `sensor_data_scaled` and `agent_compute_scaled` = the approved profiles at price / 100
   (1e10 wei per reading / request; the agent budget scales with it: 4e11 wei per 60 s = 40 requests). "scaled"
   is in the id and in every CSV row, like `toll_scaled`.
-- **D2, dishonest sensor:** `magis-merchant@sensorfault` on :8121, own throwaway key, `MERCHANT_SENSOR_FAULT=1`
+- **D2, dishonest sensor:** `iotpay-merchant@sensorfault` on :8121, own throwaway key, `MERCHANT_SENSOR_FAULT=1`
   in its env file only. `POST /fault {channel, mode, pct, after}` (modes `fast`, `overcount`, `wrong_key`)
   exists only on that instance; the honest sensor has no route and its offers are unchanged
   (`merchant/test_sensor_fault.py`). Every offer of the fault instance says which fault produced it, and

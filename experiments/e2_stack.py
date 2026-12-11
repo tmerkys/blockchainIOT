@@ -33,8 +33,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-V2_WORKTREE = REPO_ROOT.parent / "magis-v2"
-STATE_DIR = Path(tempfile.gettempdir()) / "magis-e2"
+V2_WORKTREE = REPO_ROOT.parent / "iotpay-v2"
+STATE_DIR = Path(tempfile.gettempdir()) / "iotpay-e2"
 
 # Live values by default; a dry run points E2_CONFIG at a JSON file overriding any of them
 # (anvil RPC and chain id, its contracts, a local merchant, another channels file).
@@ -215,8 +215,8 @@ OVERLAY_FLAGS = {
 
 
 def pi_config(v0_channel_key: str = "V0") -> None:
-    """Write the Pi's per-variant overlays (~/magis/.env.e2.*: no secrets) and point the V0
-    config (~/magis-v2/.env, which also holds the legacy merchant key) at this run's chain."""
+    """Write the Pi's per-variant overlays (~/iotpay/.env.e2.*: no secrets) and point the V0
+    config (~/iotpay-v2/.env, which also holds the legacy merchant key) at this run's chain."""
     import shlex
 
     from experiments.runner import ssh
@@ -229,13 +229,13 @@ def pi_config(v0_channel_key: str = "V0") -> None:
                  "VERIFYING_CONTRACT": ch["v3_contract"], "CHAIN_ID": str(CFG["chain_id"]),
                  **OVERLAY_FLAGS[gw]}
         text = "".join(f"{k}={v}\n" for k, v in lines.items())
-        ssh(f"cd ~/magis && umask 077 && printf {shlex.quote(text)} > .env.e2.{name}")
-        print(f"  ~/magis/.env.e2.{name}: " + " ".join(f"{k}={v}" for k, v in lines.items()))
+        ssh(f"cd ~/iotpay && umask 077 && printf {shlex.quote(text)} > .env.e2.{name}")
+        print(f"  ~/iotpay/.env.e2.{name}: " + " ".join(f"{k}={v}" for k, v in lines.items()))
     v0 = {"GATEWAY_URL": f"http://{ip}:{GATEWAYS['V0']['port']}", "CHANNEL_ADDRESS": ch["channels"][v0_channel_key],
           "VERIFYING_CONTRACT": ch["v2_contract"], "CHAIN_ID": str(CFG["chain_id"])}
     for k, v in v0.items():  # replace-or-append, in place (the file also holds the legacy key)
-        ssh(f"cd ~/magis-v2 && (grep -q '^{k}=' .env && sed -i 's|^{k}=.*|{k}={v}|' .env || echo '{k}={v}' >> .env)")
-    print("  ~/magis-v2/.env (V0): " + " ".join(f"{k}={v}" for k, v in v0.items()))
+        ssh(f"cd ~/iotpay-v2 && (grep -q '^{k}=' .env && sed -i 's|^{k}=.*|{k}={v}|' .env || echo '{k}={v}' >> .env)")
+    print("  ~/iotpay-v2/.env (V0): " + " ".join(f"{k}={v}" for k, v in v0.items()))
 
 
 def main(argv: list[str] | None = None) -> int:

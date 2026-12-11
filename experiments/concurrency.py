@@ -1,4 +1,4 @@
-"""Concurrency experiment: K devices against a pipelining gateway (H2, §5.2).
+"""Concurrency experiment: K devices against a pipelining gateway (H2).
 
 The H2 throughput run (`tp_`, 2026-10-15) found the prototype settles exactly
 one payment per Base block, because the gateway is sequential. This measures
@@ -71,7 +71,7 @@ if str(REPO_ROOT) not in sys.path:
 RESULTS_DIR = REPO_ROOT / "experiments" / "results"
 OUT_DIR = REPO_ROOT / "experiments" / "analysis"
 DEFAULT_ENV = REPO_ROOT / ".env.load"
-PI_REPO = "~/magis"
+PI_REPO = "~/iotpay"
 
 LEVELS = (1, 2, 4, 8)
 SCALED_PRICE_WEI_PER_KWH = 1_400_000_000_000

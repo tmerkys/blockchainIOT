@@ -46,7 +46,7 @@ condition in the M5 matrix, short enough that a lost voucher expires."""
 
 DEFAULT_PRICE_WEI_PER_KWH = 140_000_000_000_000
 """0.35 EUR/kWh at a nominal 2500 EUR/ETH. A unit for the demo, not a claim —
-the thesis reports gas, and EUR only against one pinned price on one date."""
+the study reports gas, and EUR only against one pinned price on one date."""
 
 
 def refuse_merchant_key(env: dict[str, str] | None = None) -> None:
@@ -169,7 +169,7 @@ class SignedVoucher:
     @property
     def signing_ns(self) -> int:
         """t1 - t0 on the monotonic clock: the device-side signing cost, which
-        is the term ch. 4 decomposes out of the end-to-end latency."""
+        is the term the latency decomposition separates out of the end-to-end latency."""
         return self.t1_mono_ns - self.event.t0_mono_ns
 
     def to_wire(self) -> dict[str, Any]:

@@ -145,7 +145,7 @@ def qdisc() -> str:
 
 
 def pi_session(channel: str, delay: int, sessions: int, vouchers: int, dt: float) -> list[dict[str, Any]]:
-    cmd = (f"cd ~/magis && set -a && . ./.env.e2.V3 && set +a && export CHANNEL_ADDRESS={shlex.quote(channel)} && "
+    cmd = (f"cd ~/iotpay && set -a && . ./.env.e2.V3 && set +a && export CHANNEL_ADDRESS={shlex.quote(channel)} && "
            f"./venv/bin/python experiments/e2_delay.py --delay-ms {delay} --sessions {sessions} "
            f"--vouchers {vouchers} --dt {dt} 2>/tmp/e2_delay.err; echo EXIT=$?; tail -3 /tmp/e2_delay.err")
     out = subprocess.run(ssh_argv(cmd), capture_output=True, timeout=120 + 30 * sessions).stdout.decode("utf-8")
@@ -158,8 +158,8 @@ def pi_session(channel: str, delay: int, sessions: int, vouchers: int, dt: float
 def meta() -> dict[str, Any]:
     head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True,
                           text=True).stdout.strip()
-    return {"commit": head, "piCommit": ssh("cd ~/magis && git rev-parse --short HEAD").strip(),
-            "piScriptSha256": ssh("sha256sum ~/magis/experiments/e2_delay.py | cut -c1-16").strip(),
+    return {"commit": head, "piCommit": ssh("cd ~/iotpay && git rev-parse --short HEAD").strip(),
+            "piScriptSha256": ssh("sha256sum ~/iotpay/experiments/e2_delay.py | cut -c1-16").strip(),
             "gatewayPort": 8013, "contract": e2_stack.V3_CONTRACT}
 
 

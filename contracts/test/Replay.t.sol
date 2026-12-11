@@ -14,7 +14,7 @@ import {Voucher} from "../src/VoucherLib.sol";
 ///         one after a newer one), space (aim it at another channel), and
 ///         deployment (aim it at another chain or another contract).
 ///
-///         The last two are what the EIP-712 domain is for. CLAUDE.md requires the
+///         The last two are what the EIP-712 domain is for. The design requires the
 ///         domain separator to include `chainId` and `verifyingContract` precisely
 ///         so a voucher signed for Base Sepolia cannot be replayed on Sepolia L1
 ///         or against a different deployment — and an untested requirement is a
@@ -22,7 +22,7 @@ import {Voucher} from "../src/VoucherLib.sol";
 contract ReplayTest is ChannelTestBase {
     // -------------------------------------------------------------------- time
 
-    /// @dev CLAUDE.md M6, case 3: "replayed voucher".
+    /// @dev Abuse case 3 (docs/invariants.md): "replayed voucher".
     ///      The same fully-signed voucher, submitted twice.
     function test_replayingTheSameVoucherReverts() public {
         Voucher memory v = _voucher(1, 2 ether);
@@ -86,7 +86,7 @@ contract ReplayTest is ChannelTestBase {
 
     // ------------------------------------------------------------------- space
 
-    /// @dev CLAUDE.md M6, case 6: "voucher from another channel".
+    /// @dev Abuse case 6 (docs/invariants.md): "voucher from another channel".
     ///      Two channels, identical participants, same contract. A voucher signed
     ///      for one names that one in its signed body, so pointing it at the other
     ///      breaks the signatures.
@@ -130,9 +130,9 @@ contract ReplayTest is ChannelTestBase {
 
     // -------------------------------------------------------------- deployment
 
-    /// @dev CLAUDE.md M6, case 7: "voucher from another chainId".
+    /// @dev Abuse case 7 (docs/invariants.md): "voucher from another chainId".
     ///      The device's signature is harvested from a run on a different chain —
-    ///      the exact scenario CLAUDE.md names: a Base Sepolia voucher replayed on
+    ///      the exact scenario abuse case 7 names: a Base Sepolia voucher replayed on
     ///      Sepolia L1. Only the domain's chainId differs; the struct is identical.
     function test_voucherSignedForAnotherChainIdReverts() public {
         Voucher memory v = _voucher(1, 1 ether);

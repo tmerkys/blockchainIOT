@@ -1,10 +1,10 @@
 # Merchant-role services for the v3.1 profiles (G4): one instance per profile, e.g.
-# magis-merchant@toll -> /etc/magis-merchant/toll.env (own key, profile, port).
-# Same user, hardening and TLS material as magis-merchant.service (v3, ev_charging).
+# iotpay-merchant@toll -> /etc/iotpay-merchant/toll.env (own key, profile, port).
+# Same user, hardening and TLS material as iotpay-merchant.service (v3, ev_charging).
 # Install: deploy/setup_v3_1_merchants.sh.
 
 [Unit]
-Description=Magis merchant-role service %i (v3.1: toll / sensor / agent edge server)
+Description=iotpay merchant-role service %i (v3.1: toll / sensor / agent edge server)
 After=network-online.target time-sync.target
 Wants=network-online.target
 
@@ -12,11 +12,11 @@ Wants=network-online.target
 Type=simple
 User=merchant
 Group=merchant
-WorkingDirectory=/opt/magis-merchant/app
-Environment=MERCHANT_ENV_FILE=/etc/magis-merchant/%i.env
+WorkingDirectory=/opt/iotpay-merchant/app
+Environment=MERCHANT_ENV_FILE=/etc/iotpay-merchant/%i.env
 Environment=PYTHONUNBUFFERED=1
-# v3 F4: TLS 1.3 + mTLS (merchant/serve.py); material in /etc/magis-merchant/tls
-ExecStart=/opt/magis-merchant/venv/bin/python -m merchant.serve
+# v3 F4: TLS 1.3 + mTLS (merchant/serve.py); material in /etc/iotpay-merchant/tls
+ExecStart=/opt/iotpay-merchant/venv/bin/python -m merchant.serve
 Restart=on-failure
 RestartSec=2
 

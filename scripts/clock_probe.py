@@ -1,6 +1,6 @@
 """Measure the PC-Pi clock offset directly (NTP-style, over one SSH session).
 
-    python scripts/clock_probe.py [--host magis-pi] [--samples 50]
+    python scripts/clock_probe.py [--host iotpay-pi] [--samples 50]
 
 For each sample the PC writes a line, the Pi answers with its time.time_ns(), and the PC
 records its send and receive times. offset = pi_time - midpoint(send, receive), i.e.
@@ -22,7 +22,7 @@ PI_CMD = "python3 -u -c 'import sys,time; [print(time.time_ns(), flush=True) for
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="magis-pi")
+    ap.add_argument("--host", default="iotpay-pi")
     ap.add_argument("--samples", type=int, default=50)
     args = ap.parse_args()
 

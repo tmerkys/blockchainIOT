@@ -17,7 +17,7 @@ that offer n was accepted (`lastAccepted` = its {nonce, cumulativeAmount}, from 
 gateway's relay record); otherwise it refuses with `unpaid_offer` and issues nothing. A
 buyer that takes a reading and never pays costs the sensor exactly one reading per channel.
 Residual: a gateway colluding with the buyer can report an acceptance that never happened;
-the bound then relies on the gateway (thesis limitation).
+the bound then relies on the gateway (a limitation of the study).
 
 State is in memory, like the merchant's (docs/decisions.md, "Merchant state is in memory
 only"): a restart forgets every channel's unpaid offer.
@@ -42,7 +42,7 @@ from shared.voucher import Voucher, sign_sensor_reading
 OFFER_DEADLINE_S = 300  # voucher validity, as the device agent's DEFAULT_DEADLINE_SECONDS
 
 # v3.1 G4 decision D2: a DISHONEST sensor for the live P3 violation trials. Only a merchant
-# started with MERCHANT_SENSOR_FAULT=1 (the separate `magis-merchant@sensorfault` instance, its own
+# started with MERCHANT_SENSOR_FAULT=1 (the separate `iotpay-merchant@sensorfault` instance, its own
 # throwaway key, its own gateway and channels) has a fault switch at all; the honest sensor never
 # does (no /fault route, no fault state). Modes, set per channel by POST /fault:
 #   fast        sells readings without waiting for the sampling interval (over-rate)

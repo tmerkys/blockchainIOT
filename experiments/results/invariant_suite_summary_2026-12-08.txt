@@ -1,4 +1,4 @@
-# Full test suites after adding the invariant suite (branch foundry_tests, uncommitted working tree on 80ed26e)
+# Full test suites after adding the invariant suite (branch foundry_tests, uncommitted working tree on c42)
 date: 2026-12-08
 forge 1.8.1 (982849d), solc 0.8.36; Python 3.11
 

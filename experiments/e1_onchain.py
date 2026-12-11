@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     w3 = Web3(Web3.HTTPProvider(rpc_url, request_kwargs={"timeout": 30}))
     chain_id = w3.eth.chain_id
     if chain_id not in TESTNETS:
-        raise SystemExit(f"chain {chain_id} is not an allowed testnet {sorted(TESTNETS)} (CLAUDE.md: testnets only)")
+        raise SystemExit(f"chain {chain_id} is not an allowed testnet {sorted(TESTNETS)} (project rule: testnets only)")
     chain = TESTNETS[chain_id]
 
     gateway = Account.from_key(gateway_key)

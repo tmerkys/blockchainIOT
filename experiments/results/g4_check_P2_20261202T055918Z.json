@@ -5,8 +5,8 @@
   "code": {
     "ok": true,
     "value": {
-      "commit": "dcac498-dirty",
-      "piCommit": "dcac498",
+      "commit": "c41-dirty",
+      "piCommit": "c41",
       "codeSha": "c9a707b97a417d19",
       "piCodeSha": "c9a707b97a417d19"
     }
@@ -45,10 +45,10 @@
   "merchant_units": {
     "ok": true,
     "value": {
-      "magis-merchant": "active",
-      "magis-merchant@toll": "active",
-      "magis-merchant@sensor": "active",
-      "magis-merchant@agent": "active"
+      "iotpay-merchant": "active",
+      "iotpay-merchant@toll": "active",
+      "iotpay-merchant@sensor": "active",
+      "iotpay-merchant@agent": "active"
     }
   },
   "merchants_health": {

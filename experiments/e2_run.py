@@ -11,12 +11,12 @@ batch at a time. Each batch is one device session, so its run 1 is a session's F
 voucher (the false-meter_mismatch rate is reported for first vs later vouchers).
 
 Variants (gateways from experiments/e2_stack.py; device overlays on the Pi):
-  V0    legacy v2: ~/magis-v2 (results-v2 code, its own .env incl. the throwaway legacy
+  V0    legacy v2: ~/iotpay-v2 (results-v2 code, its own .env incl. the throwaway legacy
         merchant key), gateway :8010
-  V1    v3 + separate merchant, plain HTTP, receipts off       ~/magis/.env.e2.V1, :8011
-  V2    + TLS (mTLS to the merchant), receipts off             ~/magis/.env.e2.V2, :8012
-  V3    + signed response (full v3)                            ~/magis/.env.e2.V3, :8013
-  V3cc  V3 with the device on ~/magis/venv-coincurve (sensitivity, run last, never pooled)
+  V1    v3 + separate merchant, plain HTTP, receipts off       ~/iotpay/.env.e2.V1, :8011
+  V2    + TLS (mTLS to the merchant), receipts off             ~/iotpay/.env.e2.V2, :8012
+  V3    + signed response (full v3)                            ~/iotpay/.env.e2.V3, :8013
+  V3cc  V3 with the device on ~/iotpay/venv-coincurve (sensitivity, run last, never pooled)
 WiFi only (`--expect-iface wlan0`); the Pi's Ethernet is disconnected for the run (nmcli) and
 restored afterwards. `--wifi` states which power-saving setting the batch REQUIRES; the
 script refuses to start if the Pi is not in it.
@@ -44,11 +44,11 @@ from experiments.runner import RECORD_COLUMNS, git, say, ssh, stream_batch  # no
 from shared.tls import get_json  # noqa: E402
 
 PI = {
-    "V0": {"repo": "~/magis-v2", "overlay": None, "python": "~/magis/venv/bin/python", "gateway": "V0"},
-    "V1": {"repo": "~/magis", "overlay": ".env.e2.V1", "python": "./venv/bin/python", "gateway": "V1"},
-    "V2": {"repo": "~/magis", "overlay": ".env.e2.V2", "python": "./venv/bin/python", "gateway": "V2"},
-    "V3": {"repo": "~/magis", "overlay": ".env.e2.V3", "python": "./venv/bin/python", "gateway": "V3"},
-    "V3cc": {"repo": "~/magis", "overlay": ".env.e2.V3", "python": "./venv-coincurve/bin/python", "gateway": "V3"},
+    "V0": {"repo": "~/iotpay-v2", "overlay": None, "python": "~/iotpay/venv/bin/python", "gateway": "V0"},
+    "V1": {"repo": "~/iotpay", "overlay": ".env.e2.V1", "python": "./venv/bin/python", "gateway": "V1"},
+    "V2": {"repo": "~/iotpay", "overlay": ".env.e2.V2", "python": "./venv/bin/python", "gateway": "V2"},
+    "V3": {"repo": "~/iotpay", "overlay": ".env.e2.V3", "python": "./venv/bin/python", "gateway": "V3"},
+    "V3cc": {"repo": "~/iotpay", "overlay": ".env.e2.V3", "python": "./venv-coincurve/bin/python", "gateway": "V3"},
 }
 # nmcli prints the setting as a word (or, on some versions, its number): 2/disable = off,
 # 3/enable = on, 0/default = the system default (on).

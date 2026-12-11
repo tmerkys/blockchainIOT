@@ -1,711 +1,669 @@
-# Prototipo v3.1 ataskaita: paslaugų profiliai, eksperimentų diena ir rezultatai
+# Prototype v3.1 report: service profiles, experiment day and results
 
-Parengta 2026-12-02 pagal `docs/prototype_v3_1_spec.md` G6 skyrių. Šaka `v3.1-profiles`. Eksperimentų
-diena: 2026-12-02. Gyvi blokai vykdyti Base Sepolia tinkle per vieną RPC mazgą (publicnode). P4 ir P5
-gyvo tinklo nenaudojo. Visi skaičiai paimti iš repozitorijos failų, o prie kiekvienos lentelės nurodytas
-šaltinis. Skaičiai rašomi su dešimtainiu kableliu.
+Prepared 2026-12-02 for the v3.1 experiments (task G6; decisions in `docs/decisions.md`). Branch `v3.1-profiles`. Experiment
+day: 2026-12-02. The live blocks ran on Base Sepolia through a single RPC node (publicnode). P4 and P5
+did not use the live network. All numbers are taken from repository files, and each table names its
+source. Numbers are written with a decimal comma.
 
-**Žymėjimas „±“** reiškia tą patį, ką ir `docs/report_v3.md`: „vidurkis ± h“ yra **95 % pasikliautinojo
-intervalo pusplotis** pagal Stjudento t skirstinį, h = t(0,975; n−1) · SD / √n. Standartinis nuokrypis
-(SD) pateikiamas atskiru stulpeliu.
+**The “±” notation** means the same as in `docs/report_v3.md`: “mean ± h” is the **half-width of the 95 % confidence
+interval** from Student's t distribution, h = t(0,975; n−1) · SD / √n. The standard deviation
+(SD) is given in a separate column.
 
-**Hipotezės** vertinamos kaip *patvirtinta*, *nepatvirtinta* arba *neišspręsta*. Kiekviena hipotezė
-suformuluota specifikacijoje prieš matavimą.
+**Hypotheses** are rated as *confirmed*, *not confirmed* or *unresolved*. Each hypothesis
+was stated in the specification before the measurement.
 
-**Kodo būsena.** Visos gyvos eilutės gautos su PC `dcac498` ir neįrašytais (necommit'intais) pakeitimais
-(eilutėse – `dcac498-dirty`), o Pi – su `dcac498` ir tais pačiais failais. Kodo maišos reikšmė
-`device/ shared/ config/ merchant/` kataloguose abiejose mašinose buvo ta pati – `c9a707b97a417d19`;
-ji tikrinta prieš kiekvieną bloką. Neįrašyti pakeitimai yra 9 skyriaus sąraše. **`results-v3.1`
-žyma nesukurta** (autoriaus nurodymu): ją reikia dėti ant įrašo, kuriame yra šie failai.
-
----
-
-## 1. Kas pasikeitė (G1–G3) ir kodėl
-
-Sutartis ir `Voucher` struktūra **nepakito**. Visi profiliai naudoja tą pačią v3 sutartį
-`0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8`. Profilis skiriasi tik vienetu, kaina, `serviceRef`
-formule, tuo, kas atestuoja vienetą, ir šliuzo ribomis (`config/service_profiles.json`).
-
-- **G1 – `toll` (kelių mokesčiai)** (`9669d92`, `ac732bb`). Borto įrenginys (OBU) moka už kiekvieną
-  100 m atkarpą. `serviceRef = keccak(sesija ‖ atkarpų skaičius ‖ laikas)`. Operatorius skaičiuoja
-  atkarpas savo skaitikliu (±2 %), o šliuzas riboja greitį iki 130 km/h (0,3611 atkarpos/s). Operatorius
-  leidžia 4,4 % + 1 visą atkarpą paklaidos.
-- **G2 – `sensor_data` (jutiklis parduoda rodmenis)** (`ac732bb`, `ff71bca`). Tai pirmas „pardavėjas
-  pirmas“ (`first_signer = seller`) profilis. Jutiklis pasirašo rodmenį, sudaro kvitą ir jį pasirašo.
-  Pirkėjas patikrina rodmenį ir kvitą ir tik tada kontrasignuoja. Kanale vienu metu gali būti tik vienas
-  neapmokėtas pasiūlymas. Šliuzo riba – 1 rodmuo per 2 s.
-- **G3 – `agent_compute` (AI agentas perka skaičiavimą)** (`58afaa7`). Agentas moka už kiekvieną
-  užklausą, o kraštinis serveris jas skaičiuoja tiksliai: paklaida 0 % + 1 užklausa. Šliuzas riboja iki
-  1 užklausos/s ir taiko biudžetą: 40 užklausų per slenkantį 60 s langą.
-- **G4 įrankiai** (`987086e`, `dcac498` ir neįrašyti pakeitimai): P1–P6 vykdyklės, P4 kainų simuliacija
-  ties 2026-10-14 blokais, P5 pralaidumas.
-  - Eksperimentų dienos sprendimai D1–D4 (`docs/decisions.md`, „v3.1 G4“):
-    - D1 – sensor ir agent kainos, padalytos iš 100 (`*_scaled`);
-    - D2 – nesąžiningas jutiklis `magis-merchant@sensorfault` su atskiru vienkartiniu raktu;
-    - D3 – ev_charging P3 nekartojamas;
-    - D4 – P3 užstatai lieka užrakinti, o grandinėje patikrinama `paid = 0`.
-  - Ištaisyta atestuotojo klaida, rasta generalinėje repeticijoje (8.3 sk., #46).
+**Code state.** All live rows were produced with the PC on `c41` plus uncommitted changes
+(in the rows – `c41-dirty`), and the Pi on `c41` with the same files. The code hash of the
+`device/ shared/ config/ merchant/` directories was the same on both machines – `c9a707b97a417d19`;
+it was checked before each block. The uncommitted changes are in the section 9 list. **The `results-v3.1`
+tag was not created** (on the author's instruction): it should be placed on the commit that contains these files.
 
 ---
 
-## 2. Profilių lentelė
+## 1. What changed (G1–G3) and why
 
-| Scenarijus (profilis) | Vienetas | Kas atestuoja vienetą | Šliuzo riba | Atestuotojo leidimas | Būsena |
+The contract and the `Voucher` structure **did not change**. All profiles use the same v3 contract
+`0xA389ae8cDaAC40a745ABFF2E5C1fdd136eDF6ad8`. A profile differs only in its unit, price, `serviceRef`
+formula, who attests the unit, and the gateway limits (`config/service_profiles.json`).
+
+- **G1 – `toll` (road tolls)** (`c36`, `c37`). The on-board unit (OBU) pays for each
+  100 m segment. `serviceRef = keccak(session ‖ segment count ‖ time)`. The operator counts
+  segments with its own meter (±2 %), and the gateway limits the speed to 130 km/h (0,3611 segments/s). The operator
+  allows a tolerance of 4,4 % + 1 whole segment.
+- **G2 – `sensor_data` (a sensor sells readings)** (`c37`, `c38`). This is the first “seller
+  first” (`first_signer = seller`) profile. The sensor signs the reading, builds the voucher and signs it.
+  The buyer checks the reading and the voucher and only then countersigns. A channel can hold only one
+  unpaid offer at a time. Gateway limit – 1 reading per 2 s.
+- **G3 – `agent_compute` (an AI agent buys compute)** (`c39`). The agent pays for each
+  request, and the edge server counts them exactly: tolerance 0 % + 1 request. The gateway limits to
+  1 request/s and applies a budget: 40 requests per sliding 60 s window.
+- **G4 tooling** (`c40`, `c41` and uncommitted changes): the P1–P6 runners, the P4 cost simulation
+  at the 2026-10-14 blocks, P5 throughput.
+  - Experiment-day decisions D1–D4 (`docs/decisions.md`, “v3.1 G4”):
+    - D1 – sensor and agent prices divided by 100 (`*_scaled`);
+    - D2 – the dishonest sensor `iotpay-merchant@sensorfault` with a separate one-time key;
+    - D3 – ev_charging P3 is not repeated;
+    - D4 – the P3 deposits stay locked, and `paid = 0` is checked on chain.
+  - Fixed an attestor bug found in the dress rehearsal (section 8.3, #46).
+
+---
+
+## 2. Profile table
+
+| Scenario (profile) | Unit | Who attests the unit | Gateway limit | Attestor tolerance | Status |
 |---|---|---|---|---|---|
-| EV įkrovimas (`ev_charging_scaled`, kontrolė) | mWh | stoties skaitiklis (±0,5 %) | didžiausia profilio galia (50 kW su ±5 % svyravimu), žetonų kibiras 30 s | 1,1 % + 0,25 s | **testuota**: v3 E2–E4, v3.1 P1, P2, P6 |
-| Kelių mokesčiai (`toll_scaled`) | 100 m atkarpa | kelio operatorius (savas skaitiklis, ±2 %) | 0,3611 atkarpos/s (130 km/h), kibiras 30 s | 4,4 % + 1 atkarpa | **testuota**: P1, P2, P3 |
-| Jutiklio duomenys (`sensor_data_scaled`) | rodmuo | pardavėjas = jutiklis (pasirašo rodmenį); pirkėjas tikrina rodmenį ir kiekį | 0,5 rodmens/s, kibiras 30 s | – (tikrina pirkėjas: `count_mismatch`, `bad_sensor_signature`) | **testuota**: P1, P2, P3 (nesąžiningas jutiklis – atskiras egzempliorius, D2) |
-| AI agentas (`agent_compute_scaled`) | užklausa | kraštinis serveris (tikslus skaičius) | 1 užklausa/s, kibiras 30 s; biudžetas 40 užklausų / 60 s | 0 % + 1 užklausa | **testuota**: P1, P2, P3 |
-| „Greitoji juosta“ per operatorių | atkarpa / prieiga | operatorius | kaip `toll` | kaip `toll` | tik analitiškai (tas pats modelis kaip `toll`, nematuota) |
-| Tiesioginis V2V be operatoriaus | – | nėra | – | – | **nepalaikoma**: 3-iš-3 modeliui reikia trečio pasirašytojo, nepriklausomo nuo įrenginio, kuris matuotų vienetą. Kai jo nėra, kiekio niekas nepatvirtina, todėl liktų tik šliuzo tikėtinumo riba (2 sk., P3 „atestuotojas sutinka“) |
+| EV charging (`ev_charging_scaled`, control) | mWh | station meter (±0,5 %) | the profile's maximum power (50 kW with ±5 % fluctuation), token bucket 30 s | 1,1 % + 0,25 s | **tested**: v3 E2–E4, v3.1 P1, P2, P6 |
+| Road tolls (`toll_scaled`) | 100 m segment | road operator (own meter, ±2 %) | 0,3611 segments/s (130 km/h), bucket 30 s | 4,4 % + 1 segment | **tested**: P1, P2, P3 |
+| Sensor data (`sensor_data_scaled`) | reading | merchant = the sensor (signs the reading); the buyer checks the reading and the count | 0,5 readings/s, bucket 30 s | – (checked by the buyer: `count_mismatch`, `bad_sensor_signature`) | **tested**: P1, P2, P3 (dishonest sensor – a separate instance, D2) |
+| AI agent (`agent_compute_scaled`) | request | edge server (exact count) | 1 request/s, bucket 30 s; budget 40 requests / 60 s | 0 % + 1 request | **tested**: P1, P2, P3 |
+| “Fast lane” through an operator | segment / access | operator | as `toll` | as `toll` | analytical only (same model as `toll`, not measured) |
+| Direct V2V without an operator | – | none | – | – | **not supported**: the 3-of-3 model needs a third signer, independent of the device, that measures the unit. Without one nobody confirms the quantity, so only the gateway's plausibility limit would remain (section 2, P3 “attestor agrees”) |
 
-Šaltinis: `config/service_profiles.json`, `docs/decisions.md` (G1–G3).
+Source: `config/service_profiles.json`, `docs/decisions.md` (G1–G3).
 
-Gyvuose blokuose naudoti `*_scaled` profiliai: `toll` kaina padalyta iš 100 (4e10 wei/atkarpai), o
-`sensor_data` ir `agent_compute` kainos – taip pat iš 100 (1e10 wei, D1). Visa kita sutampa su
-nemastelintais profiliais. Dėl to **dujų** rezultatai galioja ir nemastelintiems profiliams, o wei sumų
-kaip tikrų kainų pateikti negalima.
+The live blocks used the `*_scaled` profiles: the `toll` price divided by 100 (4e10 wei/segment), and
+the `sensor_data` and `agent_compute` prices – also by 100 (1e10 wei, D1). Everything else matches the
+unscaled profiles. So the **gas** results also hold for the unscaled profiles, while the wei amounts
+cannot be presented as real prices.
 
 ---
 
-## 3. Rezultatai
+## 3. Results
 
-### Sąlygos (visiems gyviems blokams)
+### Conditions (for all live blocks)
 
-- **Pi ir tinklas.** Pi: reguliatorius `performance`, WiFi energijos taupymas išjungtas, `wlan0` eilė
-  `fq_codel` (be netem), maršrutas iki PC per `wlan0`. Pi chrony sinchronizuotas su time.cloudflare.com
-  (≤ 0,12 ms). Tikrinta prieš kiekvieną bloką: `experiments/results/g4_check_P{1,6,2,3}_*.json`, visi
+- **Pi and network.** Pi: governor `performance`, WiFi power saving off, `wlan0` queue
+  `fq_codel` (no netem), route to the PC over `wlan0`. Pi chrony synchronised with time.cloudflare.com
+  (≤ 0,12 ms). Checked before each block: `experiments/results/g4_check_P{1,6,2,3}_*.json`, all
   PASS.
-- **Laikrodžių skirtumas** Pi − PC (esant mažiausiam RTT) buvo nuo −42,1 iki −52,0 ms. Kaip ir
-  anksčiau, `latency_ms` matuojamas vien Pi laikrodžiu, o komponentų skaidymas naudoja kiekvienos
-  eilutės `clock_offset_ms`.
-- **Šliuzai ir pardavėjai.** Šliuzai veikė PC prievaduose :8020–:8024. Įrenginys jungėsi prie šliuzo per
-  TLS, o šliuzas prie pardavėjo – per mTLS. Pardavėjų tarnybos veikė Pi kaip atskiri Linux naudotojai
-  (`merchant_location = pi_separate_process`). Kvitai įjungti.
-- **Tvarka ir išlaidos.** Blokai vykdyti nuosekliai, niekada lygiagrečiai: P1 → P6 → uždarymai → P2 →
-  P3 → patikra grandinėje. Kiekvienos eilutės `idle_pairs` nurodo kitus tuo metu veikusius šliuzo ir
-  pardavėjo porų procesus. Taisyklė 11 (prieš kiekvieną bloką `preflight_v3_1_*.json`) nė karto
-  nesustabdė.
-- **STOP taisyklės nesuveikė:** jokiame bloke nebuvo daugiau kaip 2 atmestų sąžiningų kvitų, nė vienas
-  sąžiningas bandymas nežlugo, o `results-v1/v2/v3` failai nepakeisti.
+- **Clock difference** Pi − PC (at the lowest RTT) was between −42,1 and −52,0 ms. As
+  before, `latency_ms` is measured on the Pi clock alone, and the component decomposition uses each
+  row's `clock_offset_ms`.
+- **Gateways and merchants.** The gateways ran on PC ports :8020–:8024. The device connected to the gateway over
+  TLS, and the gateway to the merchant over mTLS. The merchant services ran on the Pi as separate Linux users
+  (`merchant_location = pi_separate_process`). Receipts on.
+- **Order and spending.** The blocks ran sequentially, never in parallel: P1 → P6 → closes → P2 →
+  P3 → on-chain check. Each row's `idle_pairs` lists the other gateway and
+  merchant pair processes running at the time. Rule 11 (`preflight_v3_1_*.json` before each block) never
+  stopped a block.
+- **The STOP rules did not fire:** no block had more than 2 refused honest vouchers, no
+  honest trial failed, and the `results-v1/v2/v3` files are unchanged.
 
-**Išlaidos.** Viena sąskaita yra ir finansuotojas, ir šliuzas. Jos balansas pakito nuo
-11 584 030 371 378 588 wei iki 10 437 033 333 940 721 wei, t. y. sumažėjo **0,001147 ETH (9,9 %)**. Šį
-sumažėjimą sudaro:
+**Spending.** One account is both the funder and the gateway. Its balance went from
+11 584 030 371 378 588 wei to 10 437 033 333 940 721 wei, i.e. it fell by **0,001147 ETH (9,9 %)**. This
+decrease consists of:
 
-- mokesčiai – 939 269 309 437 867 wei;
-- išmokos pardavėjų `payout` – 9 727 728 000 000 wei;
-- užrakinti P3 užstatai – 198 000 000 000 000 wei.
+- fees – 939 269 309 437 867 wei;
+- payouts to the merchants' `payout` – 9 727 728 000 000 wei;
+- locked P3 deposits – 198 000 000 000 000 wei.
 
-Suma sutampa iki 0 wei. Šaltiniai: `experiments/results/preflight_v3_1_P1_20261202T054415Z.json`,
+The sum matches to 0 wei. Sources: `experiments/results/preflight_v3_1_P1_20261202T054415Z.json`,
 `preflight_v3_1_after_g4_20261202T065600Z.json`, `docs/measurements.md`.
 
-**Nepriklausoma patikra grandinėje** (base-sepolia.g.alchemy.com, mazgas, kurio šliuzas nenaudoja):
+**Independent on-chain check** (base-sepolia.g.alchemy.com, a node the gateway does not use):
 
-| Kas tikrinta | Rezultatas |
+| What was checked | Result |
 |---|---|
-| P1 atsiskaitymai | 120/120 patvirtinta |
-| P6 atsiskaitymai | 30/30 patvirtinta |
-| Uždarymai (P1, P6, P2) | 9/9 patvirtinta |
-| P3 kanalai | 45/45 su `paid = 0`, `nonce = 0`, atviri |
+| P1 settlements | 120/120 confirmed |
+| P6 settlements | 30/30 confirmed |
+| Closes (P1, P6, P2) | 9/9 confirmed |
+| P3 channels | 45/45 with `paid = 0`, `nonce = 0`, open |
 
-Šaltiniai: `experiments/results/v31_verify_onchain_20261202T065458Z.txt`,
+Sources: `experiments/results/v31_verify_onchain_20261202T065458Z.txt`,
 `v31_P3_verify_20261202T065334Z.json`.
 
-### P1 – atsiskaitymas kiekvienam tikui, keturi profiliai
+### P1 – a settlement per tick, four profiles
 
-Kiekvienam profiliui atlikta n = 30 atsiskaitymų. Buvo 10 ratų po 3 atsiskaitymus kiekvienam profiliui,
-o profilių tvarka kiekviename rate parinkta atsitiktinai (sėkla 2026120201). Kiekvienas profilis turėjo
-vieną kanalą, kuriame buvo 10 sesijų. Rezultatas: **120/120 atsiskaityta, 0 atmesta.**
+Each profile had n = 30 settlements. There were 10 rounds of 3 settlements per profile,
+and the profile order in each round was chosen at random (seed 2026120201). Each profile had
+one channel with 10 sessions. Result: **120/120 settled, 0 refused.**
 
-**Lentelė P1-1. Vėlinimas, ms (t0 Pi → t4 kvitas)**
+**Table P1-1. Latency, ms (t0 Pi → t4 receipt)**
 
-| Profilis | Matas | n | Vidurkis | SD | ± | 95 % PI | Mediana |
+| Profile | Measure | n | Mean | SD | ± | 95 % CI | Median |
 |---|---|---|---|---|---|---|---|
-| `ev_charging_scaled` (kontrolė) | latency_ms | 30 | 943,5 | 89,4 | 33,4 | [910,1; 976,9] | 964,4 |
+| `ev_charging_scaled` (control) | latency_ms | 30 | 943,5 | 89,4 | 33,4 | [910,1; 976,9] | 964,4 |
 | `toll_scaled` | latency_ms | 30 | 952,9 | 70,7 | 26,4 | [926,5; 979,3] | 965,5 |
 | `agent_compute_scaled` | latency_ms | 30 | 949,8 | 77,5 | 28,9 | [920,9; 978,7] | 978,6 |
-| `sensor_data_scaled` | nuo pasiūlymo užklausos | 30 | 1 040,0 | 84,6 | 31,6 | [1 008,5; 1 071,6] | 1 060,0 |
-| `sensor_data_scaled` | nuo kvito POST | 30 | 918,3 | 71,2 | 26,6 | [891,8; 944,9] | 936,6 |
+| `sensor_data_scaled` | from the offer request | 30 | 1 040,0 | 84,6 | 31,6 | [1 008,5; 1 071,6] | 1 060,0 |
+| `sensor_data_scaled` | from the voucher POST | 30 | 918,3 | 71,2 | 26,6 | [891,8; 944,9] | 936,6 |
 
-Šaltinis: `experiments/analysis/v3_1_p1_latency.csv`, grafikas `v3_1_p1_latency.png`. Neapdoroti
-duomenys: `experiments/results/v31_P1_20261202T054434Z.csv`.
+Source: `experiments/analysis/v3_1_p1_latency.csv`, plot `v3_1_p1_latency.png`. Raw
+data: `experiments/results/v31_P1_20261202T054434Z.csv`.
 
-**Lentelė P1-2. Welch t testai, palyginti su `ev_charging_scaled` (skirtumas = profilis − ev)**
+**Table P1-2. Welch t tests, compared with `ev_charging_scaled` (difference = profile − ev)**
 
-| Profilis | Matas | Skirtumas | 95 % PI skirtumui | t | df | p |
+| Profile | Measure | Difference | 95 % CI of the difference | t | df | p |
 |---|---|---|---|---|---|---|
 | toll | latency_ms | +9,4 ms | [−32,3; +51,1] | 0,45 | 55,1 | 0,65 |
 | agent | latency_ms | +6,3 ms | [−36,9; +49,6] | 0,29 | 56,8 | 0,77 |
-| sensor (nuo pasiūlymo) | latency_ms | +96,6 ms | [+51,6; +141,6] | 4,30 | 57,8 | 6,7·10⁻⁵ |
-| toll | settle dujos (nonce > 1) | −12,4 | [−20,6; −4,2] | −3,02 | 56,0 | 0,004 |
-| agent | settle dujos (nonce > 1) | −14,5 | [−21,8; −7,1] | −3,95 | 52,4 | 0,0002 |
-| sensor | settle dujos (nonce > 1) | −12,8 | [−19,8; −5,8] | −3,68 | 48,5 | 0,0006 |
+| sensor (from the offer) | latency_ms | +96,6 ms | [+51,6; +141,6] | 4,30 | 57,8 | 6,7·10⁻⁵ |
+| toll | settle gas (nonce > 1) | −12,4 | [−20,6; −4,2] | −3,02 | 56,0 | 0,004 |
+| agent | settle gas (nonce > 1) | −14,5 | [−21,8; −7,1] | −3,95 | 52,4 | 0,0002 |
+| sensor | settle gas (nonce > 1) | −12,8 | [−19,8; −5,8] | −3,68 | 48,5 | 0,0006 |
 
-Šaltinis: `experiments/analysis/v3_1_p1_welch.csv`. Ten yra ir dujų testai su pirmuoju kanalo
-atsiskaitymu. Jie neinformatyvūs, nes pirmasis atsiskaitymas (≈ 112 k dujų) užgožia vidurkį.
+Source: `experiments/analysis/v3_1_p1_welch.csv`. It also holds the gas tests including the first settlement of
+the channel. They are uninformative, because the first settlement (≈ 112 k gas) dominates the mean.
 
-**Lentelė P1-3. Komponentai, vidurkiai, ms**
+**Table P1-3. Components, means, ms**
 
-| Profilis | Pasirašymas (Pi) | Tinklas Pi → šliuzas | Pardavėjas (mTLS, kontrasignavimas) | Šliuzas iki transliavimo | Grandinė (t4 − t3) | Kvito patikra (Pi) | Pasiūlymas / rodmens patikra |
+| Profile | Signing (Pi) | Network Pi → gateway | Merchant (mTLS, countersigning) | Gateway up to broadcast | Chain (t4 − t3) | Receipt check (Pi) | Offer / reading check |
 |---|---|---|---|---|---|---|---|
 | ev | 14,0 | 11,8 | 27,4 | 698,2 | 219,4 | 19,7 | – |
 | toll | 14,2 | 13,4 | 26,5 | 698,4 | 226,9 | 19,7 | – |
 | agent | 14,2 | 13,3 | 27,2 | 711,1 | 211,1 | 19,9 | – |
-| sensor | 13,2 | 12,5 | – (pardavėjas pirmas) | 669,5 | 236,3 | 19,7 | 67,8 / 40,4 |
+| sensor | 13,2 | 12,5 | – (seller first) | 669,5 | 236,3 | 19,7 | 67,8 / 40,4 |
 
-Šaltinis: `experiments/analysis/v3_1_p1_components.csv`.
+Source: `experiments/analysis/v3_1_p1_components.csv`.
 
-**Lentelė P1-4. `settle` dujos (gyvi kvitai)**
+**Table P1-4. `settle` gas (live receipts)**
 
-| Profilis | Pirmas kanale | Vėlesni (n = 29): vidurkis [min–maks] | Mokestis vienam, mediana, wei (testnet) |
+| Profile | First in the channel | Later (n = 29): mean [min–max] | Fee each, median, wei (testnet) |
 |---|---|---|---|
 | ev | 112 145 | 77 948,3 [77 909–77 969] | 4,98·10¹² |
 | toll | 112 121 | 77 935,9 [77 885–77 957] | 4,73·10¹² |
 | agent | 112 145 | 77 933,8 [77 897–77 945] | 4,73·10¹² |
 | sensor | 112 145 | 77 935,5 [77 921–77 945] | 4,90·10¹² |
 
-Šaltinis: `experiments/analysis/v3_1_p1_gas.csv`. Mokestį daugiausia sudaro L1 duomenų mokestis
-(mediana 4,25–4,43·10¹² wei).
+Source: `experiments/analysis/v3_1_p1_gas.csv`. The fee is mostly the L1 data fee
+(median 4,25–4,43·10¹² wei).
 
-**Hipotezė P1 (dujos lygios ev ± ~1 %): patvirtinta.**
-- Vėlesnių atsiskaitymų skirtumas yra 12–14 dujų, t. y. 0,02 %. Jis statistiškai reikšmingas (p ≤ 0,004),
-  bet už 1 % ribos nė iš tolo nepriartėja.
-- Tikėtina priežastis – calldata baitai: nulinis baitas kainuoja 4 dujas, nenulinis – 16. ev
-  `cumulativeAmount` yra didesnis, todėl jame mažiau nulinių baitų. Tai paaiškinimas, ne matavimas.
+**Hypothesis P1 (gas equal to ev ± ~1 %): confirmed.**
+- The difference for later settlements is 12–14 gas, i.e. 0,02 %. It is statistically significant (p ≤ 0,004),
+  but nowhere near the 1 % bound.
+- Likely cause – calldata bytes: a zero byte costs 4 gas, a non-zero one 16. The ev
+  `cumulativeAmount` is larger, so it has fewer zero bytes. This is an explanation, not a measurement.
 
-**Hipotezė P1 (vėlinimas skiriasi nuo ev mažiau nei PI): patvirtinta toll ir agent.** Abiejų skirtumų
-95 % PI apima 0.
+**Hypothesis P1 (latency differs from ev by less than the CI): confirmed for toll and agent.** The 95 % CIs of both differences
+contain 0.
 
 **sensor_data.**
-- Nuo pasiūlymo užklausos sensor_data yra +96,6 ms lėtesnis. Tai **atitinka lūkestį**: papildomai
-  reikia dviejų kelionių tinklu ir trijų parašo operacijų. Iš to pasiūlymas užima 67,8 ms, o rodmens
-  patikra Pi – 40,4 ms.
-- Nuo kvito POST sensor vidurkis yra 918,3 ms. Su ev šis matas nelygintas, nes jie prasideda skirtinguose
-  srauto taškuose.
+- From the offer request sensor_data is +96,6 ms slower. This **matches the expectation**: it additionally
+  needs two network round trips and three signature operations. Of this, the offer takes 67,8 ms and the reading
+  check on the Pi 40,4 ms.
+- From the voucher POST the sensor mean is 918,3 ms. This measure is not compared with ev, because they start at different
+  points of the flow.
 
-**Palyginimas su v3.**
-- Kontrolės (ev) vidurkis 943,5 ms yra tos pačios eilės kaip v3 E2 V3 kontroliuojamo WiFi 921,8 ms
-  (2026-12-01, `docs/report_v3.md` E2-1). Šių dienų skirtumas statistiškai netikrintas.
-- 10 sesijų viename kanale vyko be atmetimų, nes prieš gyvą bloką buvo ištaisyta #46 klaida (8.3 sk.).
+**Comparison with v3.**
+- The control (ev) mean of 943,5 ms is of the same order as v3 E2 V3 controlled WiFi, 921,8 ms
+  (2026-12-01, `docs/report_v3.md` E2-1). The difference between these days was not tested statistically.
+- The 10 sessions on one channel ran without refusals, because bug #46 was fixed before the live block (section 8.3).
 
-### P2 – kanalo režimas: 50 laikomų tikų, tada vienas `close()`
+### P2 – channel mode: 50 held ticks, then one `close()`
 
-**Lentelė P2-1** (sėkla 2026120202, vienas kanalas kiekvienam profiliui)
+**Table P2-1** (seed 2026120202, one channel per profile)
 
-| Profilis | Laikyta | Atmesta | close dujos | Dujos tikui | Pasirašymas tikui, ms | Kelionė Pi ↔ šliuzas tikui, ms | close L1 mokestis, wei |
+| Profile | Held | Refused | close gas | Gas per tick | Signing per tick, ms | Round trip Pi ↔ gateway per tick, ms | close L1 fee, wei |
 |---|---|---|---|---|---|---|---|
 | ev | 50 | 0 | 127 563 | 2 551,3 | 13,71 | 52,1 | 4,45·10¹² |
 | toll | 50 | 0 | 127 551 | 2 551,0 | 13,80 | 48,0 | 3,78·10¹² |
 | agent | 50 | 0 | 127 551 | 2 551,0 | 13,55 | 47,0 | 3,69·10¹² |
 | sensor | 50 | 0 | 127 539 | 2 550,8 | 13,10 | 29,2 | 3,01·10¹² |
 
-Šaltinis: `experiments/analysis/v3_1_p2.csv`, `experiments/results/v31_P2_20261202T055928Z.csv`.
+Source: `experiments/analysis/v3_1_p2.csv`, `experiments/results/v31_P2_20261202T055928Z.csv`.
 
-**Hipotezė P2 (close dujos lygios ev ± ~1 %): patvirtinta.** Didžiausias skirtumas yra 24 dujos, t. y.
-0,02 %. P4 simuliuotas `close_only` buvo 127 515–127 517 (P4-1 lentelė).
+**Hypothesis P2 (close gas equal to ev ± ~1 %): confirmed.** The largest difference is 24 gas, i.e.
+0,02 %. The P4 simulated `close_only` was 127 515–127 517 (Table P4-1).
 
-### P3 – pažeidimai gyvai: kuris sluoksnis atmeta pirmas
+### P3 – live violations: which layer refuses first
 
-Visi P3 bandymai vykdyti taip:
-- **Kanalai.** 15 atvejų × 3 pakartojimai = 45 bandymai, kiekvienas naujame kanale, laikymo kelyje.
-  Tvarka atsitiktinė (sėkla 2026120203).
-- **Rezultatas.** **Visi 45 atmesti, 0 sąžiningų kvitų atmesta, `paid = 0` visuose 45 kanaluose
-  grandinėje.**
-- **Laiko atskaita.** t matuojamas nuo pažeidimo fazės pradžios. Per didelio kiekio atvejais tai yra
-  pirmasis padidintas kvitas: visi jie atmesti būtent ties juo (0,013–0,014 s = kelionė tinklu).
-- **Atvejai „atestuotojas sutinka“ (`*_agree`, `agent.budget`)** vykdyti su atestuotoju, kurio skaitiklis
-  iš tikrųjų matuoja paslaugą tuo pačiu padidintu greičiu (rate switch). Taip modeliuojamas
-  susitarimas arba reali paslauga virš tikėtinos ribos, todėl lieka tik šliuzo sluoksnis.
-  - **Šie atestuotojai veikė gateway PC, ne Pi:** `experiments/rate_attestors.py`, toll :8111, agent
-    :8131, paprastas HTTP per 127.0.0.1. Kiekvienas turėjo **vienkartinį raktą**, kuris ištrintas po
-    P3; eilutėse `merchant_location = pc_rate_attestor`.
-  - Pi tarnybos jungiklio neturi, o diegimo skriptas jo neleidžia. Laikas, per kurį suveikia šliuzo
-    sluoksnis, matuojamas sekundėmis. Trūkstama mTLS kelionė iki Pi (dešimtys ms) jo nekeičia.
+All P3 trials were run as follows:
+- **Channels.** 15 cases × 3 repetitions = 45 trials, each on a new channel, on the hold path.
+  Random order (seed 2026120203).
+- **Result.** **All 45 refused, 0 honest vouchers refused, `paid = 0` on all 45 channels
+  on chain.**
+- **Time reference.** t is measured from the start of the violation phase. For excessive-quantity cases this is
+  the first inflated voucher: all of them were refused exactly at it (0,013–0,014 s = the network round trip).
+- **The “attestor agrees” cases (`*_agree`, `agent.budget`)** were run with an attestor whose meter
+  actually measures the service at the same inflated rate (rate switch). This models
+  collusion, or a real service above the plausibility limit, so only the gateway layer remains.
+  - **These attestors ran on the gateway PC, not the Pi:** `experiments/rate_attestors.py`, toll :8111, agent
+    :8131, plain HTTP over 127.0.0.1. Each had a **one-time key**, deleted after
+    P3; in the rows `merchant_location = pc_rate_attestor`.
+  - The Pi services have no switch, and the deployment script does not allow one. The time at which the gateway
+    layer fires is measured in seconds. The missing mTLS round trip to the Pi (tens of ms) does not change it.
 
-**Lentelė P3-1. Santrauka pagal atvejį (pirmas atmetęs sluoksnis kiekviename bandyme)**
+**Table P3-1. Summary by case (first refusing layer in each trial)**
 
-| Atvejis | Kaip | Atestuotojas | Numatyta | Pirmas atmetęs sluoksnis (3 bandymai) | t, s (3 bandymai) | Šliuzas, s |
+| Case | How | Attestor | Expected | First refusing layer (3 trials) | t, s (3 trials) | Gateway, s |
 |---|---|---|---|---|---|---|
-| `toll.rate_fresh` | 160 km/h nuo pirmos atkarpos | Pi operatorius (sąžiningas) | atestuotojas | atestuotojas ×2, **šliuzas ×1** | 9,18; 9,07; 8,83 | 13,73; 9,07; 11,04 |
-| `toll.rate_fresh_agree` | 160 km/h, operatorius sutinka | PC | šliuzas `implausible_rate` | šliuzas ×3 | 13,53; 9,10; 13,40 | (tas pats) |
-| `toll.rate_full` | 1 atkarpa, ≥ 40 s pauzė, tada 160 km/h | Pi | atestuotojas | atestuotojas ×3 | 8,90; 8,86; 8,96 | 31,04; 30,96; 31,26 |
-| `toll.rate_full_agree` | tas pats, operatorius sutinka | PC | šliuzas `implausible_rate` | šliuzas ×3 | 127,31; 113,43; 124,72 | (tas pats) |
-| `toll.over8` | ~60 atkarpų sąžiningai, tada +8 % | Pi | atestuotojas `meter_mismatch` | atestuotojas ×3 | 0,013–0,014 | – |
-| `toll.over30` | ~10 atkarpų, tada +30 % | Pi | atestuotojas | atestuotojas ×3 | 0,013–0,014 | – |
-| `agent.rate` | 2 užklausos/s | Pi kraštinis serveris | atestuotojas | atestuotojas ×3 | 1,514 ×3 | 2,514 ×3 |
-| `agent.rate_agree` | 4 užklausos/s, serveris sutinka | PC | šliuzas `implausible_rate` | šliuzas ×3 | 2,514 ×3 | (tas pats) |
-| `agent.over8` | ~25 užklausos, tada +8 % | Pi | atestuotojas | atestuotojas ×3 | 0,014 ×3 | – |
-| `agent.over30` | ~10 užklausų, tada +30 % | Pi | atestuotojas | atestuotojas ×3 | 0,013–0,014 | – |
-| `agent.budget` | 0,9 užklausos/s (< 1/s riba), serveris sutinka (1,8 × nominalas) | PC | šliuzas `budget_exceeded` | šliuzas ×3 (41-a užklausa) | 45,57 ×3 | (tas pats) |
-| `sensor.rate` | jutiklis siūlo rodmenį kas 0,5 s (`fast`) | Pi `sensorfault` | šliuzas `implausible_rate` | šliuzas ×3 | 0,74; 0,72; 0,70 | (tas pats) |
-| `sensor.over8` | po 25 rodmenų skaičiuoja +8 % | Pi `sensorfault` | pirkėjas `count_mismatch` | įrenginys ×3 | 48,21–48,24 | – |
-| `sensor.over30` | po 10 rodmenų +30 % | Pi `sensorfault` | pirkėjas `count_mismatch` | įrenginys ×3 | 18,21–18,25 | – |
-| `sensor.badsig` | rodmuo pasirašytas kitu raktu | Pi `sensorfault` | pirkėjas `bad_sensor_signature` | įrenginys ×3 | 0,004 ×3 | – |
+| `toll.rate_fresh` | 160 km/h from the first segment | Pi operator (honest) | attestor | attestor ×2, **gateway ×1** | 9,18; 9,07; 8,83 | 13,73; 9,07; 11,04 |
+| `toll.rate_fresh_agree` | 160 km/h, the operator agrees | PC | gateway `implausible_rate` | gateway ×3 | 13,53; 9,10; 13,40 | (the same) |
+| `toll.rate_full` | 1 segment, ≥ 40 s pause, then 160 km/h | Pi | attestor | attestor ×3 | 8,90; 8,86; 8,96 | 31,04; 30,96; 31,26 |
+| `toll.rate_full_agree` | the same, the operator agrees | PC | gateway `implausible_rate` | gateway ×3 | 127,31; 113,43; 124,72 | (the same) |
+| `toll.over8` | ~60 segments honestly, then +8 % | Pi | attestor `meter_mismatch` | attestor ×3 | 0,013–0,014 | – |
+| `toll.over30` | ~10 segments, then +30 % | Pi | attestor | attestor ×3 | 0,013–0,014 | – |
+| `agent.rate` | 2 requests/s | Pi edge server | attestor | attestor ×3 | 1,514 ×3 | 2,514 ×3 |
+| `agent.rate_agree` | 4 requests/s, the server agrees | PC | gateway `implausible_rate` | gateway ×3 | 2,514 ×3 | (the same) |
+| `agent.over8` | ~25 requests, then +8 % | Pi | attestor | attestor ×3 | 0,014 ×3 | – |
+| `agent.over30` | ~10 requests, then +30 % | Pi | attestor | attestor ×3 | 0,013–0,014 | – |
+| `agent.budget` | 0,9 requests/s (< the 1/s limit), the server agrees (1,8 × nominal) | PC | gateway `budget_exceeded` | gateway ×3 (41st request) | 45,57 ×3 | (the same) |
+| `sensor.rate` | the sensor offers a reading every 0,5 s (`fast`) | Pi `sensorfault` | gateway `implausible_rate` | gateway ×3 | 0,74; 0,72; 0,70 | (the same) |
+| `sensor.over8` | after 25 readings it counts +8 % | Pi `sensorfault` | buyer `count_mismatch` | device ×3 | 48,21–48,24 | – |
+| `sensor.over30` | after 10 readings +30 % | Pi `sensorfault` | buyer `count_mismatch` | device ×3 | 18,21–18,25 | – |
+| `sensor.badsig` | reading signed with another key | Pi `sensorfault` | buyer `bad_sensor_signature` | device ×3 | 0,004 ×3 | – |
 
-Šaltiniai: `experiments/analysis/v3_1_p3.csv`, `experiments/results/v31_P3_20261202T061011Z.csv`.
-Kiekvieno kvito atmetimo priežastis yra `v31_P3_vouchers_20261202T061011Z.jsonl`, o visų 45 bandymų
-lentelė – A priede. Stulpelis „Šliuzas, s“ rodo, kada tame pačiame bandyme šliuzas pats pasiekė
-`implausible_rate`: bandymas tęsiamas ir po atestuotojo atmetimo, kol suveikia planuotas kodas.
+Sources: `experiments/analysis/v3_1_p3.csv`, `experiments/results/v31_P3_20261202T061011Z.csv`.
+The refusal reason for each voucher is in `v31_P3_vouchers_20261202T061011Z.jsonl`, and the table of all 45 trials
+is in Appendix A. The column “Gateway, s” shows when, in the same trial, the gateway itself reached
+`implausible_rate`: the trial continues after the attestor's refusal until the planned code fires.
 
-**Hipotezė P3: patvirtinta su patikslinimu.**
-- **Kas patvirtinta:**
-  - Per didelis kiekis, viršijantis toleranciją, sustabdytas atestuotojo (toll, agent; 12/12).
-  - Jutiklio perteklius ir blogas parašas sustabdyti pirkėjo (9/9).
-  - Biudžetas sustabdytas šliuzo (3/3).
-  - Jutiklio greitis sustabdytas šliuzo (3/3).
-  - Jokia transakcija nesiųsta (45/45 `paid = 0`).
-- **Patikslinimas: per didelis greitis, kai atestuotojas sąžiningas.** Su sąžiningu skaitikliu toll ir agent
-  greitį dažniausiai pirmas sustabdo **atestuotojas**: jo skaitiklis mato, kad įrenginys deklaruoja
-  daugiau, nei suteikta. Šliuzas suveikia vėliau tame pačiame bandyme. Kai atestuotojas sutinka,
-  greitį sustabdo šliuzas (9/9). Taigi šliuzo riba veikia ir savarankiškai, bet ji yra antroji gynybos
-  linija, ne pirmoji.
-- **Vienas nukrypimas.** `toll.rate_fresh` 1-ame pakartojime (CSV `rep = 0`) pirmas buvo šliuzas, ne
-  atestuotojas (`docs/ai_errors.md` #47). Priežastis – žemiau.
+**Hypothesis P3: confirmed with a refinement.**
+- **What is confirmed:**
+  - An excessive quantity beyond the tolerance is stopped by the attestor (toll, agent; 12/12).
+  - Sensor excess and a bad signature are stopped by the buyer (9/9).
+  - The budget is stopped by the gateway (3/3).
+  - The sensor rate is stopped by the gateway (3/3).
+  - No transaction was sent (45/45 `paid = 0`).
+- **Refinement: excessive rate when the attestor is honest.** With an honest meter, the toll and agent
+  rate is usually stopped first by the **attestor**: its meter sees that the device declares
+  more than was delivered. The gateway fires later in the same trial. When the attestor agrees,
+  the rate is stopped by the gateway (9/9). So the gateway limit also works on its own, but it is the second line
+  of defence, not the first.
+- **One deviation.** In the 1st repetition of `toll.rate_fresh` (CSV `rep = 0`) the gateway came first, not
+  the attestor (`docs/ai_errors.md` #47). The reason – below.
 
-**Kodėl toll šviežio kanalo laikai pasiskirstę 9,1 s ir 13,5 s (#47).**
-- Šliuzas praėjusį laiką skaičiuoja kaip min(įrenginio Δt, šliuzo Δt). Įrenginio kvito laiko žyma yra
-  sveikomis sekundėmis, todėl įrenginio Δt gali būti iki 1 s trumpesnis už tikrąjį. Esant 0,361 atkarpos/s,
-  tai yra 0,36 atkarpos leidimo.
-- 2 iš 6 šviežio kanalo bandymų šliuzas ties 4-uoju kvitu matė „6,000 s nuo pirmojo“, nors realiai praėjo
-  6,8 s, ir atmetė jau ten (9,07 s ir 9,10 s). Kitais atvejais atmetė ties 6-uoju kvitu (13,4–13,5 s).
-- `toll.rate_fresh` 1-ame pakartojime tai sutapo su kvitu, ties kuriuo atmeta ir sąžiningas operatorius.
-  Šliuzo politika vykdoma prieš kreipiantis į pardavėją, todėl pirmuoju užfiksuotas šliuzas.
-- Apvalinimas šliuzą daro tik griežtesnį per greitai deklaruojančiam įrenginiui. Sąžiningas toll srautas
-  (0,25 atkarpos/s) P1 bloke nebuvo atmestas nė karto.
-- Mano prognozė ir dydžių parinkimas šio apvalinimo neįvertino (#47). Anvil repeticijoje atsitiktinai
-  pasitaikė kita apvalinimo pusė.
+**Why the toll fresh-channel times split between 9,1 s and 13,5 s (#47).**
+- The gateway counts elapsed time as min(device Δt, gateway Δt). The device's voucher timestamp is in
+  whole seconds, so the device Δt can be up to 1 s shorter than the real one. At 0,361 segments/s,
+  that is 0,36 segment of allowance.
+- In 2 of the 6 fresh-channel trials the gateway saw “6,000 s since the first” at the 4th voucher, although really
+  6,8 s had passed, and refused already there (9,07 s and 9,10 s). In the other cases it refused at the 6th voucher (13,4–13,5 s).
+- In the 1st repetition of `toll.rate_fresh` this coincided with the voucher at which the honest operator also refuses.
+  The gateway policy runs before the merchant is called, so the gateway was recorded first.
+- The rounding only makes the gateway stricter for a device that declares too fast. Honest toll traffic
+  (0,25 segments/s) was not refused once in the P1 block.
+- My forecast and the choice of sizes did not account for this rounding (#47). In the anvil rehearsal the other side of
+  the rounding happened to come up.
 
-**Kodėl po pauzės šliuzas atmeta po ≈ 31 s, o ne po 121,5 s (autoriaus klausimas).** Matuota
-`toll.rate_full`: 30,96–31,26 s; tikroji politikos kodo pakartojimo prognozė – 31,5 s.
-- **Šliuzo būsena „užšąla“ ties paskutiniu kontrasignuotu kvitu.** Kvito, kurį atmeta atestuotojas,
-  šliuzas neįrašo (dviejų fazių priėmimas, #12). Todėl po pirmojo atestuotojo atmetimo šliuzo kanalo
-  būsena lieka ties paskutiniu kontrasignuotu kvitu (≈ 6,75 s).
-- **Toliau kiekvienas kvitas vertinamas kaip visas nuo tada deklaruotas kiekis.** Kiekis auga visu
-  0,444 atkarpos/s greičiu, o lyginamas su užšalusiais žetonais ir papildymu, apribotu 10,83 atkarpos.
-  Atmetimas ateina ≈ 10,83 / 0,444 = 24,4 s vėliau.
-- **Vienetų lygmeniu viskas kitaip.** Ten kiekvienas kvitas įrašomas, ir pilną kibirą tuština tik
-  perteklius virš ribos (0,083 atkarpos/s), todėl atmetama po 121,5 s.
-- **Tikrasis politikos kodas atkuria abu skaičius:** 121,5 s ir 31,5 s, o šviežiame kanale abiem režimais
+**Why after a pause the gateway refuses after ≈ 31 s and not after 121,5 s (the author's question).** Measured
+`toll.rate_full`: 30,96–31,26 s; the forecast from a replay of the real policy code – 31,5 s.
+- **The gateway state “freezes” at the last countersigned voucher.** A voucher that the attestor refuses
+  is not recorded by the gateway (two-phase acceptance, #12). So after the attestor's first refusal the gateway's channel
+  state stays at the last countersigned voucher (≈ 6,75 s).
+- **From then on each voucher is judged as the whole quantity declared since then.** The quantity grows at the full
+  0,444 segments/s, and is compared against the frozen tokens plus a refill capped at 10,83 segments.
+  The refusal comes ≈ 10,83 / 0,444 = 24,4 s later.
+- **At unit level everything is different.** There every voucher is recorded, and a full bucket is drained only by
+  the excess above the limit (0,083 segments/s), so the refusal comes after 121,5 s.
+- **The real policy code reproduces both numbers:** 121,5 s and 31,5 s, and on a fresh channel in both modes
   13,5 s (`experiments/p3_bucket_replay.py`, `experiments/test_p3_bucket_replay.py`,
   `experiments/analysis/v3_1_p3_bucket_replay.json`).
-- **Kai atestuotojas sutinka (`toll.rate_full_agree`),** šis efektas nepasireiškia. Gyvai matuota 113,4;
-  124,7; 127,3 s (vidurkis 121,8 s), prognozė – 121,5 s. Sklaidą lemia ta pati sveikų sekundžių laiko
-  žyma ir realus kvitų ritmas; anvil repeticijoje buvo 132,6 s.
-- Efektas šliuzą daro tik griežtesnį po atestuotojo atmetimo; sąžiningo srauto jis neliečia.
+- **When the attestor agrees (`toll.rate_full_agree`),** this effect does not occur. Measured live 113,4;
+  124,7; 127,3 s (mean 121,8 s), forecast – 121,5 s. The spread comes from the same whole-second
+  timestamp and the real voucher rhythm; the anvil rehearsal gave 132,6 s.
+- The effect only makes the gateway stricter after an attestor refusal; it does not touch honest traffic.
 
-### P4 – mainnet kainų simuliacija su v3 sutartimi (vietoj Δ metodo)
+### P4 – mainnet cost simulation with the v3 contract (instead of the Δ method)
 
-Simuliacija `eth_simulateV1` vykdyta 2026-10-14 atskaitos blokuose: Ethereum 26 192 178, Base
-52 604 441. Naudotos tos pačios 2026-10-14 kainos (`experiments/p4_costs.py`). Tik skaitymas, be raktų.
+The `eth_simulateV1` simulation ran at the 2026-10-14 reference blocks: Ethereum 26 192 178, Base
+52 604 441. The same 2026-10-14 prices were used (`experiments/p4_costs.py`). Read-only, no keys.
 
-**Mazgo pakeitimas.**
-- Ethereum: publicnode 2026-10-14 būsenos nebeteikia („Archive requests require a personal token“),
-  todėl naudotas eth.drpc.org (be rakto).
-- Base: kaip ir 2026-10-14, mainnet.base.org.
-- **Patikra:** iš naujo suskaičiuota 7 201 bloko mokesčių istorija sutampa su saugota (mediana
+**Node change.**
+- Ethereum: publicnode no longer serves the 2026-10-14 state (“Archive requests require a personal token”),
+  so eth.drpc.org (no key) was used.
+- Base: as on 2026-10-14, mainnet.base.org.
+- **Check:** the recomputed 7 201-block fee history matches the stored one (median
   116 328 938 wei).
-- **Patvirtinimo taisyklė** (v2 bazė iš naujo simuliuota tame pačiame bloke; `docs/decisions.md`)
-  išlaikyta.
-- **Kontrolė:** v3 testnet simuliacija skiriasi nuo E1 tikrų transakcijų −38…+5 dujomis (`settle`: −6).
-- Šaltiniai: `experiments/analysis/v3_1_p4.json`, `v3_1_p4_validation.csv`.
+- **Validation rule** (the v2 baseline re-simulated at the same block; `docs/decisions.md`)
+  held.
+- **Control:** the v3 testnet simulation differs from the E1 real transactions by −38…+5 gas (`settle`: −6).
+- Sources: `experiments/analysis/v3_1_p4.json`, `v3_1_p4_validation.csv`.
 
-**Lentelė P4-1. v3 dujos ir kaina (2026-10-14 kainos, 2 228,86 EUR/ETH; mediana [p10–p90])**
+**Table P4-1. v3 gas and cost (2026-10-14 prices, 2 228,86 EUR/ETH; median [p10–p90])**
 
-| Operacija | Dujos Ethereum / Base | Ethereum L1, EUR | Base L2, EUR |
+| Operation | Gas Ethereum / Base | Ethereum L1, EUR | Base L2, EUR |
 |---|---|---|---|
-| settle, vienam mokėjimui | 77 891 / 77 895,8 | 0,0202 [0,0116–0,1426] | 0,00105 [0,00105–0,00116] |
-| settle, pirmas kanale | 112 097 / 112 097 | 0,0291 | 0,00151 |
-| open (vėlesnis kanalas) | 178 821,2 / 178 827,2 | 0,0464 | 0,00240 |
-| close (vienintelis atsiskaitymas) | 127 517,4 / 127 515 | 0,0331 | 0,00171 |
-| close (po atsiskaitymų) | 93 317,4 / 93 315 | 0,0242 | 0,00125 |
-| deploy (vienkartinis) | 2 290 527 | 0,594 | 0,0307 |
-| tikui, kanalas, close/200 | 637,6 | 0,000165 | 0,0000086 |
-| tikui, kanalas, (open+close)/200 | 1 531,7 | 0,000397 | 0,0000205 |
+| settle, per payment | 77 891 / 77 895,8 | 0,0202 [0,0116–0,1426] | 0,00105 [0,00105–0,00116] |
+| settle, first in the channel | 112 097 / 112 097 | 0,0291 | 0,00151 |
+| open (later channel) | 178 821,2 / 178 827,2 | 0,0464 | 0,00240 |
+| close (the only settlement) | 127 517,4 / 127 515 | 0,0331 | 0,00171 |
+| close (after settlements) | 93 317,4 / 93 315 | 0,0242 | 0,00125 |
+| deploy (one-time) | 2 290 527 | 0,594 | 0,0307 |
+| per tick, channel, close/200 | 637,6 | 0,000165 | 0,0000086 |
+| per tick, channel, (open+close)/200 | 1 531,7 | 0,000397 | 0,0000205 |
 
-Šaltiniai: `experiments/analysis/v3_1_p4_table27.csv`, `v3_1_p4_costs.csv`, `v3_1_p4_gas.csv` (5
-pakartojimai kiekvienai operacijai). Base L1 duomenų mokestis išmatuotas su v3 transakcijomis (settle –
-760 B pasirašyta transakcija); ankstesniame v3 Δ metode buvo paliktas v2 mokestis.
+Sources: `experiments/analysis/v3_1_p4_table27.csv`, `v3_1_p4_costs.csv`, `v3_1_p4_gas.csv` (5
+repetitions per operation). The Base L1 data fee was measured with v3 transactions (settle –
+a 760 B signed transaction); the earlier v3 Δ method had kept the v2 fee.
 
-**Hipotezė P4 (simuliuotas v3 settle ±100 dujų nuo Δ metodo 77 848 / 77 836): patvirtinta.** Skirtumas
+**Hypothesis P4 (simulated v3 settle within ±100 gas of the Δ method's 77 848 / 77 836): confirmed.** Difference
 Ethereum +43, Base +59,8.
 
-**Lentelė P4-2. 3-iš-3 v3 palyginti su vieno parašo baze su `payout` (simuliuota tą pačią dieną, tame
-pačiame bloke)**
+**Table P4-2. 3-of-3 v3 compared with a single-signature baseline with `payout` (simulated on the same day, at the same
+block)**
 
-| Eilutė | Vienas parašas su `payout` | 3-iš-3 v3 | Skirtumas |
+| Row | Single signature with `payout` | 3-of-3 v3 | Difference |
 |---|---|---|---|
-| settle dujos, Ethereum / Base | 61 651,6 / 61 648 | 77 891 / 77 895,8 | +16 239 (+26,3 %) / +16 248 (+26,4 %) |
-| settle, pirmas kanale | 95 851,6 / 95 846,8 | 112 097 / 112 097 | +16 245 / +16 250 |
-| settle, EUR Ethereum (mediana) | 0,015985 | 0,020196 | +26,3 % |
-| settle, EUR Base (mediana) | 0,000829 | 0,001048 | +26,4 % |
-| Base L1 duomenų mokestis settle (mediana) | 1,95·10⁹ wei (440 B tx) | 2,86·10⁹ wei (760 B tx) | +47 % |
-| settle bloke (60 M dujų Ethereum / 400 M Base) | 973 / 6 488 | 770 / 5 135 | −20,9 % |
+| settle gas, Ethereum / Base | 61 651,6 / 61 648 | 77 891 / 77 895,8 | +16 239 (+26,3 %) / +16 248 (+26,4 %) |
+| settle, first in the channel | 95 851,6 / 95 846,8 | 112 097 / 112 097 | +16 245 / +16 250 |
+| settle, EUR Ethereum (median) | 0,015985 | 0,020196 | +26,3 % |
+| settle, EUR Base (median) | 0,000829 | 0,001048 | +26,4 % |
+| Base L1 data fee settle (median) | 1,95·10⁹ wei (440 B tx) | 2,86·10⁹ wei (760 B tx) | +47 % |
+| settle per block (60 M gas Ethereum / 400 M Base) | 973 / 6 488 | 770 / 5 135 | −20,9 % |
 | deploy | 2 148 453 | 2 290 527 | +142 074 |
 
-Šaltiniai: `experiments/analysis/v3_1_p4_gas.csv`, `v3_1_p4_costs.csv`, `v3_1_p4.json`. Vieno parašo
-bazė yra testinė sutartis `contracts/test/baseline/SingleSigPayoutChannel.sol`, kuri moka į `payout`
-kaip v3.
+Sources: `experiments/analysis/v3_1_p4_gas.csv`, `v3_1_p4_costs.csv`, `v3_1_p4.json`. The single-signature
+baseline is the test contract `contracts/test/baseline/SingleSigPayoutChannel.sol`, which pays to `payout`
+as v3 does.
 
-**Pataisymas.** `docs/report_v3.md` (8.4 sk.) 3-iš-3 kainos priedą įvertino kaip ≈ +14 255 dujų
-(≈ +22,4 %). Išmatuota **+16 239 (+26,3 %)**, todėl vietoj įverčio reikia naudoti P4-2 lentelę (#49).
+**Correction.** `docs/report_v3.md` estimated the 3-of-3 cost premium as ≈ +14 255 gas
+(≈ +22,4 %). Measured: **+16 239 (+26,3 %)**, so Table P4-2 should be used instead of the estimate (#49).
 
-**Kodėl su `payout` priedas didesnis (+26,3 %) nei be jo (v2: +22,7 %)?**
+**Why is the premium larger with `payout` (+26,3 %) than without it (v2: +22,7 %)?**
 
-Autorius pastebėjo prieštaravimą. Jei abiem sutartims pridedama ta pati `payout` kaina, santykis turėtų
-mažėti, o ne didėti. Tikrinta trimis būdais `experiments/p4_baseline_compare.py` skriptu:
-- abi sutarčių poros palygintos eilutė po eilutės;
-- visos penkios sutartys sukompiliuotos laikiname Foundry projekte;
-- tame pačiame P4 bloke paleista ta pati simuliacija, o vietiniame anvil pažingsniui atsektas vienas
-  vėlesnis `settle`.
+The author noticed the contradiction. If the same `payout` cost is added to both contracts, the ratio should
+fall, not rise. Checked in three ways with the `experiments/p4_baseline_compare.py` script:
+- both contract pairs compared line by line;
+- all five contracts compiled in a temporary Foundry project;
+- the same simulation run at the same P4 block, and on a local anvil one
+  later `settle` traced step by step.
 
-Visi tikrinti baitkodai sutampa su repozitorijos ir `results-v2` kompiliacijomis. Kompiliatorius visur tas
-pats: solc 0.8.36, **optimizatorius išjungtas**.
+All checked bytecodes match the repository and `results-v2` builds. The compiler is the same everywhere:
+solc 0.8.36, **optimizer off**.
 
-**Sutarčių palyginimas eilutė po eilutės.**
-- **v3 pora palyginama tiesiogiai.** `SingleSigPayoutChannel` yra tiksliai v3 `PaymentChannel` be dviejų
-  parašų. Iš v3 kodo pašalinus tik `sigGateway`/`sigMerchant` parametrus ir dvi `recoverCalldata`
-  eilutes, gaunamas baitas į baitą tas pats kodas. Saugojimo išdėstymas, įvykiai, `close()`, bendra
-  `_applyVoucher` funkcija ir tikrinimai sutampa.
-- **v2 pora nebuvo visiškai lygiavertė.** `SingleSigChannel` neturi `close()` ir `ChannelClosed`, o
-  `settle` patikrinimai jame įrašyti tiesiogiai, be `_applyVoucher`. Lygiavertė v2 bazė (v2
-  `PaymentChannel` be dviejų parašų) brangesnė tik 55 dujomis, todėl v2 skaičius mažai pasikeičia.
+**Line-by-line contract comparison.**
+- **The v3 pair compares directly.** `SingleSigPayoutChannel` is exactly the v3 `PaymentChannel` without the two
+  signatures. Removing only the `sigGateway`/`sigMerchant` parameters and the two `recoverCalldata`
+  lines from the v3 code gives byte-for-byte the same code. Storage layout, events, `close()`, the shared
+  `_applyVoucher` function and the checks are identical.
+- **The v2 pair was not fully like for like.** `SingleSigChannel` has no `close()` and `ChannelClosed`, and
+  its `settle` checks are written inline, without `_applyVoucher`. A like-for-like v2 baseline (the v2
+  `PaymentChannel` without the two signatures) is only 55 gas more expensive, so the v2 figure barely changes.
 
-**Lentelė P4-3. Vėlesnio `settle` dujos, ta pati simuliacija (Ethereum blokas 26 192 178; Base duoda tą
-patį vaizdą)**
+**Table P4-3. Gas of a later `settle`, the same simulation (Ethereum block 26 192 178; Base gives the same
+picture)**
 
-| Pora | 3-iš-3 | Vienas parašas | Priedas |
+| Pair | 3-of-3 | Single signature | Premium |
 |---|---|---|---|
-| v2, kaip `throughput_onchain.csv` (bazė be `close`/`_applyVoucher`) | 77 229,8 | 62 929,0 | +14 301 (+22,7 %) |
-| v2, lygiavertė bazė | 77 229,8 | 62 984,4 | **+14 245 (+22,6 %)** |
-| v3, lygiavertė bazė (P4) | 77 896,2 | 61 649,2 | **+16 247 (+26,4 %)** |
+| v2, as `throughput_onchain.csv` (baseline without `close`/`_applyVoucher`) | 77 229,8 | 62 929,0 | +14 301 (+22,7 %) |
+| v2, like-for-like baseline | 77 229,8 | 62 984,4 | **+14 245 (+22,6 %)** |
+| v3, like-for-like baseline (P4) | 77 896,2 | 61 649,2 | **+16 247 (+26,4 %)** |
 
-Šaltiniai: `experiments/analysis/v3_1_p4_baseline_compare.json`, `v3_1_p4_baseline_compare_gas.csv`.
+Sources: `experiments/analysis/v3_1_p4_baseline_compare.json`, `v3_1_p4_baseline_compare_gas.csv`.
 
-**Tikroji priežastis – saugojimo skaitymas (SLOAD).**
-- **Kur gyvena gavėjas.** v3 `Channel` struktūroje `payout` laikomas 7-ame slote kartu su `closed`
-  (poslinkis 1). `closed` patikrinimai jau perskaitė, todėl `payout` gaunamas „šiltu“ skaitymu (100
-  dujų). v2 gavėjas buvo `merchant`, turintis atskirą 2-ąjį slotą.
-- **v2 bazė.** Vieno parašo bazė `merchant` slotą turėjo skaityti „šaltai“ (2 100 dujų) vien tam, kad
-  sumokėtų. 3-iš-3 sutartis tą slotą perskaito per pardavėjo parašo patikrą, o pervedimui jis jau šiltas.
-  Todėl 3-iš-3 prideda tik vieną papildomą šaltą skaitymą (`gateway`).
-- **v3 bazė.** Gavėjas bazei beveik nieko nekainuoja, o 3-iš-3 vis tiek turi šaltai perskaityti ir
-  `gateway`, ir `merchant`. Todėl priedas padidėja vienu šaltu skaitymu, ≈ 2 000 dujų.
+**The real cause – a storage read (SLOAD).**
+- **Where the receiver lives.** In the v3 `Channel` struct `payout` is kept in slot 7 together with `closed`
+  (offset 1). The `closed` checks have already read it, so `payout` comes from a “warm” read (100
+  gas). The v2 receiver was `merchant`, which has its own slot 2.
+- **v2 baseline.** The single-signature baseline had to read the `merchant` slot “cold” (2 100 gas) just to
+  pay. The 3-of-3 contract reads that slot during the merchant signature check, so it is already warm for the transfer.
+  So the 3-of-3 adds only one extra cold read (`gateway`).
+- **v3 baseline.** The receiver costs the baseline almost nothing, while the 3-of-3 still has to read both
+  `gateway` and `merchant` cold. So the premium grows by one cold read, ≈ 2 000 gas.
 
-Pažingsnis atsekimas patvirtina, kad šaltų SLOAD skaičius sutampa su šiuo paaiškinimu:
+A step-by-step trace confirms that the number of cold SLOADs matches this explanation:
 
-| Sutartis | Šalti SLOAD | Šilti SLOAD |
+| Contract | Cold SLOAD | Warm SLOAD |
 |---|---|---|
-| v2 3-iš-3 | 7 | 3 |
-| v2 bazė (abi) | 6 | 2 |
-| v3 3-iš-3 | 7 | 4 |
-| v3 bazė su `payout` | **5** | 4 |
+| v2 3-of-3 | 7 | 3 |
+| v2 baseline (both) | 6 | 2 |
+| v3 3-of-3 | 7 | 4 |
+| v3 baseline with `payout` | **5** | 4 |
 
-v3 įvykis `Settled` turi vienu adresu daugiau: abiejose v3 sutartyse tai +256 LOG dujų. Taigi `payout`
-nėra ta pati kaina abiem sutartims: bazei jis pigesnis už v2 gavėją (−1 335 dujų), o 3-iš-3 sutarčiai
-brangesnis (+666).
+The v3 `Settled` event has one more address: in both v3 contracts that is +256 LOG gas. So `payout`
+is not the same cost for both contracts: for the baseline it is cheaper than the v2 receiver (−1 335 gas), and for the 3-of-3 contract
+more expensive (+666).
 
-**Lygiaverčiai skaičiai:**
-- v2: **+22,6 %** (+14 245 dujų);
+**Like-for-like figures:**
+- v2: **+22,6 %** (+14 245 gas);
 - v3: **+26,4 % / +26,3 %** (Ethereum / Base, +16 247 / +16 244).
 
-Abu galioja tik šiai kompiliacijai, su išjungtu optimizatoriumi. Su optimizatoriumi absoliučios dujos
-būtų kitokios; tai nematuota.
+Both hold only for this build, with the optimizer off. With the optimizer the absolute gas
+would be different; this was not measured.
 
-### P5 – šliuzo darbas, vienas branduolys, N = 1000, ta pati paleistis
+### P5 – gateway work, single core, N = 1000, the same run
 
-| Kelias | ms vienam kvitui | Kvitai/s |
+| Path | ms per voucher | Vouchers/s |
 |---|---|---|
-| vienas parašas | 6,546 | 152,8 |
-| v2 3-iš-3 | 17,546 | 57,0 |
-| v3 bazė (v2 kelias tame pačiame kode) | 17,666 | 56,6 |
-| **v3 šliuzas** (+ politika 0,124 ms, kvito pasirašymas 4,844 ms) | **22,633** | **44,2** |
+| single signature | 6,546 | 152,8 |
+| v2 3-of-3 | 17,546 | 57,0 |
+| v3 baseline (the v2 path in the same code) | 17,666 | 56,6 |
+| **v3 gateway** (+ policy 0,124 ms, receipt signing 4,844 ms) | **22,633** | **44,2** |
 
-Šaltiniai: `experiments/analysis/v3_1_p5.json`, `v3_1_p5_gateway.csv` (2026-12-02 00:27–00:28 UTC,
-commit `987086e` ir neįrašyti pakeitimai, gryno Python ECDSA).
+Sources: `experiments/analysis/v3_1_p5.json`, `v3_1_p5_gateway.csv` (2026-12-02 00:27–00:28 UTC,
+commit `c40` plus uncommitted changes, pure-Python ECDSA).
 
-Vieno parašo ir v3 keliai išmatuoti **tą pačią dieną ir toje pačioje paleistyje**. v3 šliuzas yra
-**3,46×** lėtesnis už vieno parašo kelią, o v2 3-iš-3 – 2,68×. Taip pašalinama „skirtingų dienų“
-pastaba (v2: 7,07 ms 2026-10-15, v3: 22,66 ms 2026-12-01).
+The single-signature and v3 paths were measured **on the same day and in the same run**. The v3 gateway is
+**3,46×** slower than the single-signature path, and the v2 3-of-3 – 2,68×. This removes the “different days”
+caveat (v2: 7,07 ms on 2026-10-15, v3: 22,66 ms on 2026-12-01).
 
-### P6 – nuoseklus gyvas pralaidumas, v3
+### P6 – sequential live throughput, v3
 
-Profilis `ev_charging_scaled`, sekvencinis šliuzas, 30 mokėjimų be pauzių (sėkla 2026120206):
+Profile `ev_charging_scaled`, sequential gateway, 30 payments without pauses (seed 2026120206):
 
-| Matas | Reikšmė |
+| Measure | Value |
 |---|---|
-| Atsiskaityta | 30/30 |
-| Vėlinimas | 929,6 ± 32,3 ms (SD 86,5, mediana 960,9) |
-| Trukmė ir greitis | 33,2 s, **0,90 mokėjimo/s** |
-| Blokai | 30 skirtingų blokų, po 1 atsiskaitymą (maks. 1) |
+| Settled | 30/30 |
+| Latency | 929,6 ± 32,3 ms (SD 86,5, median 960,9) |
+| Duration and rate | 33,2 s, **0,90 payments/s** |
+| Blocks | 30 distinct blocks, 1 settlement each (max. 1) |
 
-Šaltiniai: `experiments/analysis/v3_1_p6.csv`, `experiments/results/v31_P6_20261202T055711Z.csv`.
+Sources: `experiments/analysis/v3_1_p6.csv`, `experiments/results/v31_P6_20261202T055711Z.csv`.
 
-**Hipotezė P6 („v2 riba galioja ir v3“): nepatvirtinta tokia forma, nes tarp v2 ir v3 pasikeitė
-tinklas (Denim, žr. toliau; #48).**
-- **Kas buvo v2.** Riba buvo vienas atsiskaitymas Base blokui: 0,50 mokėjimo/s, kai blokas buvo kas 2,0 s
-  (`docs/measurements.md`, v2 „Live pipeline“; `cc_base-sepolia_k1_20261015T195753Z-6a2f7a.csv`).
-- **Kas yra dabar.** Bloko periodas **0,20 s**: atsiskaitymai pateko į blokus 66 345 858–66 346 019,
-  t. y. 161 bloką per 32,2 s.
-- **Ką tai reiškia.** Taisyklė „vienas atsiskaitymas blokui“ sekvenciniam šliuzui tebegalioja (maks. 1
-  bloke), bet greitį dabar riboja vieno mokėjimo kelionė (≈ 1,07 s), o ne bloko periodas. v2 ir v3
-  pralaidumo skaičiai matuoti skirtingame tinkle, todėl jų santykis nėra v3 kodo poveikis.
-- **Pataisymas.** `docs/report_v3.md` prognozė („riba ta pati – vienas atsiskaitymas Base blokui“)
-  rėmėsi pasenusiu 2 s periodu.
+**Hypothesis P6 (“the v2 limit also holds for v3”): not confirmed in this form, because between v2 and v3 the
+network changed (Denim, see below; #48).**
+- **What it was in v2.** The limit was one settlement per Base block: 0,50 payments/s, with a block every 2,0 s
+  (`docs/measurements.md`, v2 “Live pipeline”; `cc_base-sepolia_k1_20261015T195753Z-6a2f7a.csv`).
+- **What it is now.** Block period **0,20 s**: the settlements landed in blocks 66 345 858–66 346 019,
+  i.e. 161 blocks in 32,2 s.
+- **What this means.** The rule “one settlement per block” still holds for a sequential gateway (max. 1
+  per block), but the rate is now limited by the round trip of one payment (≈ 1,07 s), not by the block period. The v2 and v3
+  throughput figures were measured on a different network, so their ratio is not an effect of the v3 code.
+- **Correction.** The `docs/report_v3.md` forecast (“the limit is the same – one settlement per Base block”)
+  relied on the outdated 2 s period.
 
-### Base Sepolia „Denim“ atnaujinimas: kurie duomenys prieš, kurie po
+### Base Sepolia “Denim” upgrade: which data are before, which after
 
-**Kas pasikeitė.** Base Sepolia **Denim** įjungtas **2026-10-21 18:00 UTC** (Base Mainnet –
-2026-11-05 18:00 UTC). Šaltinis: https://docs.base.org/upgrades/denim/200ms-blocks, perskaityta
-2026-12-02. Pagal šį šaltinį:
-- vietoj vieno kanoninio bloko kas 2 s gaminama penki kanoniniai blokai per sekundę (kas 200 ms);
-- kiekvienas blokas turi savo numerį, kvitus ir unsafe → safe → finalized ciklą;
-- Flashblocks nebegaminami;
-- bloko antraštės `timestamp` lieka sveikomis sekundėmis, todėl penki blokai turi tą pačią sekundę.
+**What changed.** Base Sepolia **Denim** was activated on **2026-10-21 18:00 UTC** (Base Mainnet –
+2026-11-05 18:00 UTC). Source: https://docs.base.org/upgrades/denim/200ms-blocks, read
+2026-12-02. According to this source:
+- instead of one canonical block every 2 s, five canonical blocks per second are produced (every 200 ms);
+- each block has its own number, receipts and an unsafe → safe → finalized cycle;
+- Flashblocks are no longer produced;
+- the block header `timestamp` stays in whole seconds, so five blocks share the same second.
 
-Puslapis neaprašo, kaip po Denim interpretuojama žyma `pending`; šiai ataskaitai ji nereikalinga, nes `t4`
-ir `t5` jos nenaudoja (`gateway/relayer.py`).
+The page does not describe how the `pending` tag is interpreted after Denim; this report does not need it, because `t4`
+and `t5` do not use it (`gateway/relayer.py`).
 
-**Duomenų rinkiniai:**
-- **prieš Denim** – results-v1 ir results-v2 (2026-10-14…16): M5, RPC, baigtinumo ir lygiagretumo sesijos;
-- **po Denim** – visi results-v3 (2026-12-01) ir v3.1 (2026-12-02) gyvi matavimai.
+**Datasets:**
+- **before Denim** – results-v1 and results-v2 (2026-10-14…16): the M5, RPC, finality and concurrency sessions;
+- **after Denim** – all results-v3 (2026-12-01) and v3.1 (2026-12-02) live measurements.
 
-**Ką reiškia `t4` – patikrinta kode ir kvituose, ne prielaida.**
-- **Kaip žymimi `t4` ir `t5`** (`gateway/relayer.py`). `t4` užrašomas, kai
-  `wait_for_transaction_receipt` grąžina kvitą. Tada šliuzas klausia `eth_blockNumber`; pirmasis atsakymas
-  įrašomas kaip `headAtReceipt` (laikrodžio nereikia). `t5` užrašomas, kai mazgo galva pasiekia kvito
-  bloką (1 patvirtinimas).
-- **Lentelė rodo,** ar kvitas atėjo anksčiau, nei jo blokas tapo mazgo galva (išankstinis patvirtinimas),
-  ar tik tada (kanoninis blokas).
+**What `t4` means – checked in the code and the receipts, not assumed.**
+- **How `t4` and `t5` are marked** (`gateway/relayer.py`). `t4` is written when
+  `wait_for_transaction_receipt` returns the receipt. The gateway then asks `eth_blockNumber`; the first answer
+  is recorded as `headAtReceipt` (no clock needed). `t5` is written when the node head reaches the receipt's
+  block (1 confirmation).
+- **The table shows** whether the receipt arrived before its block became the node head (pre-confirmation),
+  or only then (canonical block).
 
-**Lentelė D-1. `t4` reikšmė prieš ir po Denim**
+**Table D-1. Meaning of `t4` before and after Denim**
 
-| Rinkinys | Data | Bloko periodas | Galva ≥ kvito blokas ties `t4` | `t4` anksčiau nei bloko laikas | `t5 − t4`, mediana |
+| Dataset | Date | Block period | Head ≥ receipt block at `t4` | `t4` earlier than the block time | `t5 − t4`, median |
 |---|---|---|---|---|---|
-| v2 `cc_base-sepolia_k1…k8` (5 failai) | 2026-10-15/16 | 2,0 s | **0 %** | 100 % (mediana −0,83…−1,87 s) | 1 094–1 310 ms |
-| v3 E2 (3 failai) | 2026-12-01 | 0,20 s | **100 %** | 15–31 % | 68–70 ms |
+| v2 `cc_base-sepolia_k1…k8` (5 files) | 2026-10-15/16 | 2,0 s | **0 %** | 100 % (median −0,83…−1,87 s) | 1 094–1 310 ms |
+| v3 E2 (3 files) | 2026-12-01 | 0,20 s | **100 %** | 15–31 % | 68–70 ms |
 | v3.1 P1, P6 | 2026-12-02 | 0,20 s | **100 %** | 2,5 % / 3,3 % | 72 / 75 ms |
 
-Šaltiniai: `experiments/analysis/v3_1_denim_t4_check.csv` (`experiments/denim_t4_check.py`, tik failų
-skaitymas). Po Denim „`t4` anksčiau nei bloko laikas“ atvejai yra artefaktas: bloko laikas sveikomis
-sekundėmis ir PC laikrodžio poslinkis. Lemia stulpelis „galva ≥ kvito blokas“, kuriam laikrodžio
-nereikia.
+Sources: `experiments/analysis/v3_1_denim_t4_check.csv` (`experiments/denim_t4_check.py`, reads files
+only). After Denim the cases of “`t4` earlier than the block time” are an artefact: the block time is in whole
+seconds, plus the PC clock offset. The deciding column is “head ≥ receipt block”, which needs no
+clock.
 
-**Išvados.**
-- **`t4` prieš Denim** buvo Flashblocks išankstinis patvirtinimas: kvitas ateidavo anksčiau, nei 2 s
-  blokas tapdavo mazgo galva. Užantspauduotą bloką žymėjo `t5`, 1,1–1,3 s vėliau
-  (`docs/measurements.md`, 2026-10-15 pataisa; `docs/thesis-brief.md` §4.5).
-- **`t4` po Denim** yra kvitas bloko, kuris jau yra kanoninė mazgo galva (200 ms blokas; dar „unsafe“,
-  ne safe ir ne finalized). `t5` ateina beveik iš karto (≈ 70 ms).
-- **Palyginamumas.** v3 ir v3.1 `latency_ms` (≈ 0,92–0,95 s) **neprilygsta** v1/v2 „≈ 1 s iki
-  išankstinio patvirtinimo“ – tai skirtingi įvykiai. Labiau jis artimas v1/v2 „iki užantspauduoto bloko“
-  matui (≈ 2,3–2,4 s), bet ir tai skirtingas blokų modelis, todėl tiesiogiai nelyginame. Komponentas
-  „grandinė (`t4 − t3`)“ (≈ 0,2 s) prieš ir po Denim yra panašaus dydžio, bet reiškia skirtingus dalykus.
-  v3 ir v3.1 tarpusavyje (o ir E2 V0 → V3 tą pačią dieną) palyginami.
-- **Baigtinumas (finality) po Denim nematuotas.** results-v2 reikšmės (Base safe ≈ 1,3–2 min, finalized
-  ≈ 17,5 min po `t4`; `docs/measurements.md`, „Session v2-1“) matuotos prieš Denim ir nuo kito `t4`. Jų
-  negalima taikyti v3 ir v3.1 duomenims.
+**Conclusions.**
+- **`t4` before Denim** was the Flashblocks pre-confirmation: the receipt arrived before the 2 s
+  block became the node head. The sealed block was marked by `t5`, 1,1–1,3 s later
+  (`docs/measurements.md`, 2026-10-15 correction).
+- **`t4` after Denim** is the receipt of a block that is already the canonical node head (a 200 ms block; still “unsafe”,
+  not safe and not finalized). `t5` comes almost immediately (≈ 70 ms).
+- **Comparability.** The v3 and v3.1 `latency_ms` (≈ 0,92–0,95 s) **is not equivalent** to the v1/v2 “≈ 1 s to
+  pre-confirmation” – these are different events. It is closer to the v1/v2 “to the sealed block”
+  measure (≈ 2,3–2,4 s), but that too is a different block model, so we do not compare them directly. The component
+  “chain (`t4 − t3`)” (≈ 0,2 s) is of similar size before and after Denim, but means different things.
+  v3 and v3.1 are comparable with each other (and so is E2 V0 → V3 on the same day).
+- **Finality after Denim was not measured.** The results-v2 values (Base safe ≈ 1,3–2 min, finalized
+  ≈ 17,5 min after `t4`; `docs/measurements.md`, “Session v2-1”) were measured before Denim and from a different `t4`. They
+  cannot be applied to the v3 and v3.1 data.
 
-### Papildomai – #40 patikra (laikyti kvitai virš užstato)
+### Additionally – check of #40 (held vouchers above the deposit)
 
-Patikrinta 305 `results-v3` kvitai ir bandymai: **0 viršijo kanalo užstatą** (didžiausias santykis su
-užstatu 0,45). Šaltinis: `experiments/analysis/v3_1_ai40_check.json`.
+Checked 305 `results-v3` vouchers and trials: **0 exceeded the channel deposit** (largest ratio to the
+deposit 0,45). Source: `experiments/analysis/v3_1_ai40_check.json`.
 
 ---
 
-## 4. Atnaujintos reikšmės: kainų lentelė ir šliuzo darbo lentelė
+## 4. Updated values: the cost table and the gateway-work table
 
-Toliau lentelės vadinamos pagal turinį. Numeracija nurodoma tik čia, vieną kartą:
-- **kainų lentelė** (mainnet kainos, 2026-10-14) darbe yra **30 lentelė**; `docs/report_v3.md` ją vadino
-  27 lentele;
-- **šliuzo darbo lentelė** (šliuzo darbas vienam kvitui, 3-iš-3 palyginti su vienu parašu) darbe yra
-  **33 lentelė**; `docs/report_v3.md` ją vadino 29 lentele.
-
-- **Kainų lentelė (mainnet, 2026-10-14 kainos).**
-  - Vietoj Δ metodo (`v3_table27.csv`) naudoti P4-1 lentelę (`experiments/analysis/v3_1_p4_table27.csv`).
-    Pagrindiniai skaičiai: settle 77 891 / 77 895,8 dujų, €0,0202 / €0,00105; tikui kanale (open+close)/200
+- **Cost table (mainnet, 2026-10-14 prices).**
+  - Instead of the Δ method (`v3_table27.csv`) use Table P4-1 (`experiments/analysis/v3_1_p4_table27.csv`).
+    Main figures: settle 77 891 / 77 895,8 gas, €0,0202 / €0,00105; per tick in a channel (open+close)/200
     – €0,000397 / €0,0000205.
-  - Ekonominė išvada (mažiausia tiko vertė, kai mokestis ≤ 1 %) nepasikeičia: ≈ 0,105 EUR, kai
-    kiekvienas tikas atsiskaitomas Base, ir ≈ 0,0021 EUR, kai naudojamas 200 tikų kanalas.
-- **Šliuzo darbo / palyginimo lentelė.**
-  - Įrašyti P5: vienas parašas 6,546 ms (152,8/s), v2 3-iš-3 17,546 ms (57,0/s), v3 22,633 ms (44,2/s),
-    visi tą pačią dieną.
-  - Iš P4-2 įrašyti dujų priedą: +16 239 (+26,3 %), simuliuota su `payout` baze, ne įvertis. Šalia
-    pridėti lygiavertį v2 skaičių +22,6 % ir paaiškinimą, kodėl jie skiriasi (P4-3: gavėjo slotas).
-  - Gyvas pralaidumas: 0,90 mokėjimo/s (P6) ir paaiškinimas, kad bloko periodas dabar 0,20 s.
+  - The economic conclusion (smallest tick value at which the fee is ≤ 1 %) does not change: ≈ 0,105 EUR when
+    every tick is settled on Base, and ≈ 0,0021 EUR when a 200-tick channel is used.
+- **Gateway-work / comparison table.**
+  - Record P5: single signature 6,546 ms (152,8/s), v2 3-of-3 17,546 ms (57,0/s), v3 22,633 ms (44,2/s),
+    all on the same day.
+  - From P4-2 record the gas premium: +16 239 (+26,3 %), simulated with the `payout` baseline, not an estimate. Next to it
+    add the like-for-like v2 figure +22,6 % and the explanation of why they differ (P4-3: the receiver's slot).
+  - Live throughput: 0,90 payments/s (P6) and the explanation that the block period is now 0,20 s.
 
 ---
 
-## 5. Saugumo lentelės eilutės naujiems profiliams
+## 5. Security-table rows for the new profiles
 
-| # | Atvejis | Testas / bandymas | Kur atmetama | Kodas / rezultatas | Gyvai? |
+| # | Case | Test / trial | Where refused | Code / result | Live? |
 |---|---|---|---|---|---|
-| i | toll: per didelis greitis, operatorius sąžiningas | `toll.rate_fresh`, `toll.rate_full` | operatorius (atestuotojas), po to šliuzas | `meter_mismatch`, vėliau `implausible_rate` | **taip** 6/6 (1/6 pirmas šliuzas, #47) |
-| j | toll: per didelis greitis, operatorius sutinka | `toll.rate_*_agree` | šliuzas | `implausible_rate` (šviežias kanalas 9,1–13,5 s, pilnas kibiras 113–127 s) | **taip** 6/6, atestuotojas PC |
-| k | toll: perteklius vs operatorius (+8 %, +30 %) | `toll.over8`, `toll.over30`; G1 unit testai | operatorius | `meter_mismatch` | **taip** 6/6 |
-| l | agent: per didelis užklausų greitis | `agent.rate` / `agent.rate_agree` | kraštinis serveris / šliuzas | `meter_mismatch` / `implausible_rate` | **taip** 3/3 + 3/3 |
-| m | agent: perteklius vs kraštinis serveris | `agent.over8`, `agent.over30` | kraštinis serveris | `meter_mismatch` | **taip** 6/6 |
-| h (v3 eilutė atnaujinta) | agent: biudžetas viršytas | `agent.budget`; `test_budget_exceeded` | šliuzas | `budget_exceeded` ties 41-ąja užklausa (45,57 s) | **taip** 3/3 (v3 – tik lokaliai) |
-| n | jutiklis: per dažni rodmenys | `sensor.rate` (D2 `fast`) | šliuzas | `implausible_rate` (≈ 0,7 s) | **taip** 3/3 |
-| o | jutiklis: skaičiuoja daugiau rodmenų, nei pateikė | `sensor.over8`, `sensor.over30` | pirkėjas (įrenginys) | `count_mismatch`, tx nesiunčiama | **taip** 6/6 |
-| p | jutiklis: rodmuo pasirašytas ne prisegtu raktu | `sensor.badsig` | pirkėjas | `bad_sensor_signature` | **taip** 3/3 |
-| q | Perteklius tolerancijos ribose (toll ≤ 4,4 % + 1 atkarpa, agent + 1 užklausa) | G1/G3 unit testai | **niekur** | priimama – likutinė rizika, ribojama kanalo lygiu (kaip v3 e′) | ne (P3 tokių dydžių neturėjo) |
-| r | Sesijų „ūkis“: +1 vienetas kiekvienoje naujoje sesijoje | `test_one_extra_unit_per_session_is_still_refused` | atestuotojas | `meter_mismatch` | lokaliai |
+| i | toll: excessive rate, operator honest | `toll.rate_fresh`, `toll.rate_full` | operator (attestor), then the gateway | `meter_mismatch`, later `implausible_rate` | **yes** 6/6 (1/6 gateway first, #47) |
+| j | toll: excessive rate, operator agrees | `toll.rate_*_agree` | gateway | `implausible_rate` (fresh channel 9,1–13,5 s, full bucket 113–127 s) | **yes** 6/6, attestor on the PC |
+| k | toll: excess vs the operator (+8 %, +30 %) | `toll.over8`, `toll.over30`; G1 unit tests | operator | `meter_mismatch` | **yes** 6/6 |
+| l | agent: excessive request rate | `agent.rate` / `agent.rate_agree` | edge server / gateway | `meter_mismatch` / `implausible_rate` | **yes** 3/3 + 3/3 |
+| m | agent: excess vs the edge server | `agent.over8`, `agent.over30` | edge server | `meter_mismatch` | **yes** 6/6 |
+| h (v3 row updated) | agent: budget exceeded | `agent.budget`; `test_budget_exceeded` | gateway | `budget_exceeded` at the 41st request (45,57 s) | **yes** 3/3 (v3 – locally only) |
+| n | sensor: readings too frequent | `sensor.rate` (D2 `fast`) | gateway | `implausible_rate` (≈ 0,7 s) | **yes** 3/3 |
+| o | sensor: counts more readings than it delivered | `sensor.over8`, `sensor.over30` | buyer (device) | `count_mismatch`, no tx sent | **yes** 6/6 |
+| p | sensor: reading signed with a key that is not the pinned one | `sensor.badsig` | buyer | `bad_sensor_signature` | **yes** 3/3 |
+| q | Excess within the tolerance (toll ≤ 4,4 % + 1 segment, agent + 1 request) | G1/G3 unit tests | **nowhere** | accepted – residual risk, bounded at channel level (as v3 e′) | no (P3 had no such sizes) |
+| r | Session “farming”: +1 unit in each new session | `test_one_extra_unit_per_session_is_still_refused` | attestor | `meter_mismatch` | locally |
 
-Šaltiniai: `experiments/analysis/v3_1_p3.csv`, `merchant/test_multisession_counter.py`,
-`docs/decisions.md`. Visi testai praeina šioje darbo kopijoje: pytest 409 (1 praleistas), `forge test`
+Sources: `experiments/analysis/v3_1_p3.csv`, `merchant/test_multisession_counter.py`,
+`docs/decisions.md`. All tests pass in this working copy: pytest 409 (1 skipped), `forge test`
 75/75.
 
 ---
 
-## 6. Ką keisti magistro darbe (pagal temas)
+## 7. Open questions and what did not work
 
-1. **Architektūra / profiliai.**
-   - Įrašyti 2 skyriaus lentelę. Svarbu, kad sutartis ir `Voucher` bendri visiems profiliams; profilis
-     yra konfigūracija, ne kodas grandinėje.
-   - `sensor_data` yra „pardavėjas pirmas“: kvitą pasirašo pirkėjas, bet tik patikrinęs rodmenį.
-   - V2V be operatoriaus nepalaikomas, ir reikia paaiškinti kodėl.
-2. **Rezultatų skyrius.**
-   - Naujos lentelės: P1-1…P1-4, P2-1, P3-1 (ir A priedas kaip priedas), P4-1, P4-2, P5, P6.
-   - Prie P3 būtina nurodyti, kad „atestuotojas sutinka“ bandymai naudojo **PC pusės atestuotoją su
-     vienkartiniais raktais** (`merchant_location = pc_rate_attestor`), o ne Pi tarnybą.
-3. **Kainų lentelė.** Δ metodo reikšmes pakeisti simuliuotomis (P4-1). Šalia nurodyti Ethereum mazgo
-   pakeitimą (eth.drpc.org) ir patikrą, kad mokesčių istorija sutampa.
-4. **3-iš-3 palyginti su vienu parašu (šliuzo darbo lentelė).**
-   - +26,3 % dujų (ne +22,4 % įvertis). v2 lygiavertis skaičius – +22,6 %. Skirtumą lemia vienas šaltas
-     saugojimo skaitymas, nes v3 gavėjas `payout` yra jau perskaitytame slote (P4-3, #49).
-   - Šliuzo darbas 3,46× tą pačią dieną.
-5. **Pralaidumas (H2) ir L2 vėlinimo apibrėžimas.**
-   - „Vienas atsiskaitymas 2 s blokui“ pakeisti taip: iki Denim (2026-10-21) Base Sepolia blokas buvo kas
-     2,0 s (0,50/s); po jo – kas 0,20 s, todėl sekvencinis šliuzas pasiekė 0,90/s, ribojamas vieno mokėjimo
-     kelionės. `docs/report_v3.md` 8.4 sk. prognozę reikia ištaisyti (#48).
-   - Kur darbe lyginami v1/v2 ir v3/v3.1 vėlinimai, nurodyti, kad `t4` prieš Denim buvo išankstinis
-     patvirtinimas, o po Denim – kanoninis 200 ms blokas (D-1 lentelė). Baigtinumo skaičius (≈ 17,5 min)
-     taikyti tik iki Denim duomenims.
-6. **Saugumo lentelė.** Pridėti 5 skyriaus eilutes; v3 eilutę h (biudžetas) pažymėti „gyvai“.
-7. **Ribotumai (papildyti).**
-   - P3 n = 3 kiekvienam atvejui.
-   - „Atestuotojas sutinka“ atestuotojai veikė PC, ne Pi.
-   - Testnet kainos `*_scaled`.
-   - Įrenginio laiko žymos sveikomis sekundėmis keičia šliuzo atmetimo laiką iki vieno kvito (#47).
-   - Toleranciją atitinkantys pertekliai gyvai netirti.
-8. **11 priedas (DI klaidos):** #42–#49 iš `docs/ai_errors.md`. Svarbiausios: #46 (atestuotojo
-   apvalinimas per sesiją), #47, #48 (Denim) ir #49 (`payout` kainos prielaida).
+- **Excesses within the tolerance** (toll ≤ 4,4 % + 1 segment, agent + 1 request) were not tested
+  live. They are accepted by design. P3 tested only sizes above the tolerance.
+- **The “attestor agrees” variant** was modelled with a separate PC attestor with a rate switch, not with real
+  collusion and not with the Pi service. It shows the gateway layer on its own, but not how collusion would look
+  in a real system.
+- **Whole-second device timestamps.** They make the gateway slightly stricter than designed
+  (up to 0,36 segment of allowance in the toll profile). This had no effect on honest traffic (P1 0/120), but
+  for borderline profiles (high rate right at the limit) the timestamps may need to be more precise. This cannot
+  be done by changing `Voucher`: the field is in the service fields and in `serviceRef`.
+- **Finality after Denim was not measured.** The v3 and v3.1 `t4` is a canonical 200 ms block (unsafe), not safe and not
+  finalized. The results-v2 finality values hold only for pre-Denim data (Table D-1).
+- **Sensor violations** were tested only with one special instance (`sensorfault`, D2).
+  The honest sensor has no fault switch, so the same process in both cases was not tested.
+- **Merchants on the same Pi** (other Linux users). The other-device variant (v3 E7) is still
+  not measured.
+- **#46 was fixed before the live block**, but only for the toll and agent meters. The ev_charging behaviour did not change.
+  The results for honest multi-session channels rest on P1 (10 sessions per channel, 0 refusals) and the unit tests.
+- **The L1 data fee** was low on this day (in the pre-flight check 0,79–1,48·10¹² wei per settle).
+  Testnet fees are not converted to EUR.
+- **Code state.** The results are tied to `c41` plus uncommitted files (code hash
+  `c9a707b97a417d19`). The `results-v3.1` tag will be meaningful only after the author's commit.
 
 ---
 
-## 7. Atviri klausimai ir kas nepavyko
+## 8. What happened on the experiment day (briefly)
 
-- **Tolerancijos ribose esantys pertekliai** (toll ≤ 4,4 % + 1 atkarpa, agent + 1 užklausa) gyvai
-  netirti. Jie priimami pagal konstrukciją. P3 testavo tik dydžius virš tolerancijos.
-- **„Atestuotojas sutinka“ variantas** modeliuotas atskiru PC atestuotoju su rate switch, ne tikru
-  susitarimu ir ne Pi tarnyba. Jis rodo šliuzo sluoksnį atskirai, bet ne tai, kaip susitarimas atrodytų
-  realioje sistemoje.
-- **Įrenginio laiko žymos sveikomis sekundėmis.** Jos daro šliuzą šiek tiek griežtesnį, nei suprojektuota
-  (iki 0,36 atkarpos leidimo toll profilyje). Sąžiningam srautui tai įtakos neturėjo (P1 0/120), bet
-  ribinių profilių (didelis greitis prie pat ribos) atveju gali tekti žymas daryti tikslesnes. To negalima
-  daryti keičiant `Voucher`: laukas yra paslaugos laukuose ir `serviceRef`.
-- **Baigtinumas po Denim nematuotas.** v3 ir v3.1 `t4` yra kanoninis 200 ms blokas (unsafe), ne safe ir ne
-  finalized. results-v2 baigtinumo reikšmės galioja tik iki Denim duomenims (D-1 lentelė).
-- **Jutiklio pažeidimai** testuoti tik su vienu specialiu egzemplioriumi (`sensorfault`, D2).
-  Sąžiningas jutiklis gedimų jungiklio neturi, todėl tas pats procesas abiem atvejais netirtas.
-- **Pardavėjai tame pačiame Pi** (kiti Linux naudotojai). Kito įrenginio variantas (v3 E7) vis dar
-  nematuotas.
-- **#46 ištaisytas prieš gyvą bloką**, bet tik toll ir agent skaitikliams. ev_charging elgsena nepakito.
-  Sąžiningų kelių sesijų kanalų rezultatai remiasi P1 (10 sesijų kanale, 0 atmetimų) ir unit testais.
-- **L1 duomenų mokestis** šią dieną buvo mažas (išankstinėje patikroje 0,79–1,48·10¹² wei už settle).
-  Testnet mokesčių į EUR neperskaičiuojame.
-- **Kodo būsena.** Rezultatai susieti su `dcac498` ir neįrašytais failais (kodo maiša
-  `c9a707b97a417d19`). `results-v3.1` žyma bus prasminga tik po autoriaus įrašo.
+### 8.1. Course of the day
+P4 and P5 were done without the Pi; then the #40 check was done. After that came the G4 tooling and the anvil dress
+rehearsal. Live, everything ran sequentially: P1 → P6 → closes → P2 → P3 → on-chain check. All times and
+files – `docs/measurements.md`, “v3.1 G4 experiment day”.
 
----
+### 8.2. The author's additions
+After the first rehearsal the author added to P3:
+- the “attestor agrees” variants;
+- a budget trial, rearranged so that only the budget could fire (#45);
+- the requirement to record the first refusing layer for each P3 trial;
+- the question about the 31 s vs 121,5 s difference (section 3).
 
-## 8. Kas vyko eksperimentų dieną (trumpai)
+### 8.3. #46 – an attestor bug found in the dress rehearsal
+- **What was wrong.** In the meter profiles (toll, agent) the attestor summed each session's
+  **rounded** reading. As a result an honest 10-session channel (the P1 shape) was refused after only 2 sessions.
+- **Fix.**
+  - The exact readings are now summed and only the channel total is rounded.
+  - The excess is bounded exactly as before.
+  - The shortfall can additionally be smaller by less than one unit per finished session: this is the
+    unfinished unit that per-unit payment never pays for.
+- **Tests.** `merchant/test_multisession_counter.py` – 10 sessions of toll and agent, 6 seed pairs; session
+  “farming” (row r) is still refused.
+- **Deployment.** The Pi services were updated by the author's re-run of `deploy/setup_v3_1_merchants.sh`.
 
-### 8.1. Eiga
-P4 ir P5 atlikti be Pi; tada atlikta #40 patikra. Po to sekė G4 įrankiai ir anvil generalinė
-repeticija. Gyvai vykdyta nuosekliai: P1 → P6 → uždarymai → P2 → P3 → patikra grandinėje. Visi laikai ir
-failai – `docs/measurements.md`, „v3.1 G4 experiment day“.
-
-### 8.2. Autoriaus papildymai
-Po pirmosios repeticijos autorius papildė P3:
-- „atestuotojas sutinka“ variantais;
-- biudžeto bandymu, pertvarkytu taip, kad galėtų suveikti tik biudžetas (#45);
-- reikalavimu kiekvienam P3 bandymui užrašyti pirmą atmetusį sluoksnį;
-- klausimu dėl 31 s ir 121,5 s skirtumo (3 sk.).
-
-### 8.3. #46 – atestuotojo klaida, rasta generalinėje repeticijoje
-- **Kas buvo neteisinga.** Skaitiklio profiliuose (toll, agent) atestuotojas sumavo kiekvienos sesijos
-  **suapvalintą** rodmenį. Dėl to sąžiningas 10 sesijų kanalas (P1 forma) buvo atmestas jau po 2 sesijų.
-- **Taisymas.**
-  - Dabar sumuojami tikslūs rodmenys ir apvalinama tik kanalo suma.
-  - Perteklius ribojamas lygiai kaip anksčiau.
-  - Trūkumas gali papildomai būti mažesnis nei vienas vienetas kiekvienai baigtai sesijai: tai
-    nebaigtas vienetas, kurio mokėjimas už vienetą niekada neapmoka.
-- **Testai.** `merchant/test_multisession_counter.py` – 10 sesijų toll ir agent, 6 sėklų poros; sesijų
-  „ūkis“ (r eilutė) vis tiek atmetamas.
-- **Diegimas.** Pi tarnybos atnaujintos autoriui pakartotinai paleidus `deploy/setup_v3_1_merchants.sh`.
-
-### 8.4. Kitos sesijos klaidos
-Kitos šios sesijos klaidos: #42–#45, #47–#49 (`docs/ai_errors.md`).
+### 8.4. Other errors of the session
+Other errors of this session: #42–#45, #47–#49 (`docs/ai_errors.md`).
 
 ---
 
-## A priedas. Visi 45 P3 bandymai (pirmas atmetęs sluoksnis kiekviename)
+## Appendix A. All 45 P3 trials (first refusing layer in each)
 
-Bandymų tvarka – vykdymo tvarka. „Atestuotojas“ nurodo, kur veikė pardavėjo vaidmuo:
-- Pi – sąžiningos Pi tarnybos;
-- jutiklio atvejais – `magis-merchant@sensorfault` `0x5AB6…5092:8121`;
-- PC – „atestuotojas sutinka“ egzemplioriai su vienkartiniais raktais.
+The trial order is the execution order. “Attestor” states where the merchant role ran:
+- Pi – the honest Pi services;
+- in the sensor cases – `iotpay-merchant@sensorfault` `0x5AB6…5092:8121`;
+- PC – the “attestor agrees” instances with one-time keys.
 
-„Planuotas kodas pasiektas“ – kada tame pačiame bandyme suveikė atvejui planuotas kodas.
+“Planned code reached” – when, in the same trial, the code planned for the case fired.
 
-| # | Atvejis | Pak. | Kanalas | Atestuotojas | Pirmas atmetęs sluoksnis | Kodas | t, s | Planuotas kodas pasiektas, s | Kaip numatyta |
+| # | Case | Rep. | Channel | Attestor | First refusing layer | Code | t, s | Planned code reached, s | As expected |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 | `sensor.rate` | 1 | `0x2377…3223` | Pi | šliuzas | `implausible_rate` | 0,738 | 0,738 | taip |
-| 2 | `sensor.over30` | 2 | `0x96B5…9E1C` | Pi | įrenginys (pirkėjas) | `count_mismatch` | 18,214 | 18,214 | taip |
-| 3 | `toll.over8` | 2 | `0xbe8C…26a2` | Pi | atestuotojas | `meter_mismatch` | 0,013 | 0,013 | taip |
-| 4 | `sensor.over8` | 2 | `0xCDc3…153d` | Pi | įrenginys (pirkėjas) | `count_mismatch` | 48,221 | 48,221 | taip |
-| 5 | `agent.budget` | 2 | `0x93f2…760C` | PC (`pc_rate_attestor`) | šliuzas | `budget_exceeded` | 45,569 | 45,569 | taip |
-| 6 | `toll.rate_fresh_agree` | 3 | `0xB627…a282` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 13,526 | 13,526 | taip |
-| 7 | `agent.rate_agree` | 2 | `0xB7b5…8289` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 2,514 | 2,514 | taip |
-| 8 | `sensor.over8` | 1 | `0xE2cA…F78a` | Pi | įrenginys (pirkėjas) | `count_mismatch` | 48,237 | 48,237 | taip |
-| 9 | `toll.rate_fresh` | 3 | `0x045A…0dED` | Pi | atestuotojas | `meter_mismatch` | 9,184 | 13,731 | taip |
-| 10 | `toll.rate_fresh_agree` | 1 | `0xFBD5…4E96` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 9,096 | 9,096 | taip |
-| 11 | `toll.over8` | 1 | `0xc192…7264` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 12 | `agent.rate_agree` | 1 | `0xD931…E9f5` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 2,514 | 2,514 | taip |
-| 13 | `sensor.badsig` | 3 | `0x9BFa…A9Ed` | Pi | įrenginys (pirkėjas) | `bad_sensor_signature` | 0,004 | 0,004 | taip |
-| 14 | `toll.rate_fresh_agree` | 2 | `0x00a0…59b8` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 13,396 | 13,396 | taip |
-| 15 | `toll.rate_full_agree` | 2 | `0x0FE6…D4E8` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 127,310 | 127,310 | taip |
-| 16 | `agent.over30` | 3 | `0xb274…ac4b` | Pi | atestuotojas | `meter_mismatch` | 0,013 | 0,013 | taip |
-| 17 | `agent.over8` | 1 | `0xFb5D…Fa73` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 18 | `agent.rate_agree` | 3 | `0x4746…2ecf` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 2,514 | 2,514 | taip |
-| 19 | `toll.over30` | 2 | `0x37D7…6900` | Pi | atestuotojas | `meter_mismatch` | 0,013 | 0,013 | taip |
-| 20 | `toll.rate_fresh` | 1 | `0xd99a…1091` | Pi | šliuzas | `implausible_rate` | 9,069 | 9,069 | **ne** (#47) |
-| 21 | `agent.over30` | 1 | `0x0a59…58B1` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 22 | `agent.budget` | 1 | `0xAECb…eDe9` | PC (`pc_rate_attestor`) | šliuzas | `budget_exceeded` | 45,569 | 45,569 | taip |
-| 23 | `toll.over30` | 3 | `0xBc56…063d` | Pi | atestuotojas | `meter_mismatch` | 0,013 | 0,013 | taip |
-| 24 | `sensor.rate` | 2 | `0xf923…7758` | Pi | šliuzas | `implausible_rate` | 0,721 | 0,721 | taip |
-| 25 | `agent.budget` | 3 | `0x26a6…2f87` | PC (`pc_rate_attestor`) | šliuzas | `budget_exceeded` | 45,570 | 45,570 | taip |
-| 26 | `sensor.badsig` | 1 | `0x1DCe…5cFd` | Pi | įrenginys (pirkėjas) | `bad_sensor_signature` | 0,004 | 0,004 | taip |
-| 27 | `toll.rate_full` | 1 | `0x5362…a462` | Pi | atestuotojas | `meter_mismatch` | 8,900 | 31,041 | taip |
-| 28 | `agent.over30` | 2 | `0x5424…ab70` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 29 | `agent.over8` | 2 | `0x6918…8b0b` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 30 | `agent.rate` | 2 | `0xf5aF…696c` | Pi | atestuotojas | `meter_mismatch` | 1,514 | 2,514 | taip |
-| 31 | `toll.rate_full` | 3 | `0x9cea…88eA` | Pi | atestuotojas | `meter_mismatch` | 8,861 | 30,958 | taip |
-| 32 | `sensor.over30` | 3 | `0x731c…1A22` | Pi | įrenginys (pirkėjas) | `count_mismatch` | 18,230 | 18,230 | taip |
-| 33 | `toll.over8` | 3 | `0x0CFd…4100` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 34 | `sensor.over30` | 1 | `0x2507…e749` | Pi | įrenginys (pirkėjas) | `count_mismatch` | 18,247 | 18,247 | taip |
-| 35 | `sensor.rate` | 3 | `0x80C1…d8b0` | Pi | šliuzas | `implausible_rate` | 0,703 | 0,703 | taip |
-| 36 | `toll.rate_full_agree` | 1 | `0x9590…25dE` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 113,434 | 113,434 | taip |
-| 37 | `toll.rate_full_agree` | 3 | `0xb3f0…a401` | PC (`pc_rate_attestor`) | šliuzas | `implausible_rate` | 124,717 | 124,717 | taip |
-| 38 | `agent.rate` | 3 | `0xAaaA…03Fc` | Pi | atestuotojas | `meter_mismatch` | 1,514 | 2,514 | taip |
-| 39 | `toll.over30` | 1 | `0x2ee9…9160` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 40 | `toll.rate_full` | 2 | `0x5F5f…c3b5` | Pi | atestuotojas | `meter_mismatch` | 8,965 | 31,261 | taip |
-| 41 | `agent.over8` | 3 | `0xaa09…73c1` | Pi | atestuotojas | `meter_mismatch` | 0,014 | 0,014 | taip |
-| 42 | `agent.rate` | 1 | `0x6064…dbdA` | Pi | atestuotojas | `meter_mismatch` | 1,514 | 2,514 | taip |
-| 43 | `sensor.badsig` | 2 | `0x595B…49E5` | Pi | įrenginys (pirkėjas) | `bad_sensor_signature` | 0,004 | 0,004 | taip |
-| 44 | `sensor.over8` | 3 | `0x8941…311a` | Pi | įrenginys (pirkėjas) | `count_mismatch` | 48,206 | 48,206 | taip |
-| 45 | `toll.rate_fresh` | 2 | `0x5332…D23C` | Pi | atestuotojas | `meter_mismatch` | 8,834 | 11,043 | taip |
+| 1 | `sensor.rate` | 1 | `0x2377…3223` | Pi | gateway | `implausible_rate` | 0,738 | 0,738 | yes |
+| 2 | `sensor.over30` | 2 | `0x96B5…9E1C` | Pi | device (buyer) | `count_mismatch` | 18,214 | 18,214 | yes |
+| 3 | `toll.over8` | 2 | `0xbe8C…26a2` | Pi | attestor | `meter_mismatch` | 0,013 | 0,013 | yes |
+| 4 | `sensor.over8` | 2 | `0xCDc3…153d` | Pi | device (buyer) | `count_mismatch` | 48,221 | 48,221 | yes |
+| 5 | `agent.budget` | 2 | `0x93f2…760C` | PC (`pc_rate_attestor`) | gateway | `budget_exceeded` | 45,569 | 45,569 | yes |
+| 6 | `toll.rate_fresh_agree` | 3 | `0xB627…a282` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 13,526 | 13,526 | yes |
+| 7 | `agent.rate_agree` | 2 | `0xB7b5…8289` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 2,514 | 2,514 | yes |
+| 8 | `sensor.over8` | 1 | `0xE2cA…F78a` | Pi | device (buyer) | `count_mismatch` | 48,237 | 48,237 | yes |
+| 9 | `toll.rate_fresh` | 3 | `0x045A…0dED` | Pi | attestor | `meter_mismatch` | 9,184 | 13,731 | yes |
+| 10 | `toll.rate_fresh_agree` | 1 | `0xFBD5…4E96` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 9,096 | 9,096 | yes |
+| 11 | `toll.over8` | 1 | `0xc192…7264` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 12 | `agent.rate_agree` | 1 | `0xD931…E9f5` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 2,514 | 2,514 | yes |
+| 13 | `sensor.badsig` | 3 | `0x9BFa…A9Ed` | Pi | device (buyer) | `bad_sensor_signature` | 0,004 | 0,004 | yes |
+| 14 | `toll.rate_fresh_agree` | 2 | `0x00a0…59b8` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 13,396 | 13,396 | yes |
+| 15 | `toll.rate_full_agree` | 2 | `0x0FE6…D4E8` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 127,310 | 127,310 | yes |
+| 16 | `agent.over30` | 3 | `0xb274…ac4b` | Pi | attestor | `meter_mismatch` | 0,013 | 0,013 | yes |
+| 17 | `agent.over8` | 1 | `0xFb5D…Fa73` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 18 | `agent.rate_agree` | 3 | `0x4746…2ecf` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 2,514 | 2,514 | yes |
+| 19 | `toll.over30` | 2 | `0x37D7…6900` | Pi | attestor | `meter_mismatch` | 0,013 | 0,013 | yes |
+| 20 | `toll.rate_fresh` | 1 | `0xd99a…1091` | Pi | gateway | `implausible_rate` | 9,069 | 9,069 | **no** (#47) |
+| 21 | `agent.over30` | 1 | `0x0a59…58B1` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 22 | `agent.budget` | 1 | `0xAECb…eDe9` | PC (`pc_rate_attestor`) | gateway | `budget_exceeded` | 45,569 | 45,569 | yes |
+| 23 | `toll.over30` | 3 | `0xBc56…063d` | Pi | attestor | `meter_mismatch` | 0,013 | 0,013 | yes |
+| 24 | `sensor.rate` | 2 | `0xf923…7758` | Pi | gateway | `implausible_rate` | 0,721 | 0,721 | yes |
+| 25 | `agent.budget` | 3 | `0x26a6…2f87` | PC (`pc_rate_attestor`) | gateway | `budget_exceeded` | 45,570 | 45,570 | yes |
+| 26 | `sensor.badsig` | 1 | `0x1DCe…5cFd` | Pi | device (buyer) | `bad_sensor_signature` | 0,004 | 0,004 | yes |
+| 27 | `toll.rate_full` | 1 | `0x5362…a462` | Pi | attestor | `meter_mismatch` | 8,900 | 31,041 | yes |
+| 28 | `agent.over30` | 2 | `0x5424…ab70` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 29 | `agent.over8` | 2 | `0x6918…8b0b` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 30 | `agent.rate` | 2 | `0xf5aF…696c` | Pi | attestor | `meter_mismatch` | 1,514 | 2,514 | yes |
+| 31 | `toll.rate_full` | 3 | `0x9cea…88eA` | Pi | attestor | `meter_mismatch` | 8,861 | 30,958 | yes |
+| 32 | `sensor.over30` | 3 | `0x731c…1A22` | Pi | device (buyer) | `count_mismatch` | 18,230 | 18,230 | yes |
+| 33 | `toll.over8` | 3 | `0x0CFd…4100` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 34 | `sensor.over30` | 1 | `0x2507…e749` | Pi | device (buyer) | `count_mismatch` | 18,247 | 18,247 | yes |
+| 35 | `sensor.rate` | 3 | `0x80C1…d8b0` | Pi | gateway | `implausible_rate` | 0,703 | 0,703 | yes |
+| 36 | `toll.rate_full_agree` | 1 | `0x9590…25dE` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 113,434 | 113,434 | yes |
+| 37 | `toll.rate_full_agree` | 3 | `0xb3f0…a401` | PC (`pc_rate_attestor`) | gateway | `implausible_rate` | 124,717 | 124,717 | yes |
+| 38 | `agent.rate` | 3 | `0xAaaA…03Fc` | Pi | attestor | `meter_mismatch` | 1,514 | 2,514 | yes |
+| 39 | `toll.over30` | 1 | `0x2ee9…9160` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 40 | `toll.rate_full` | 2 | `0x5F5f…c3b5` | Pi | attestor | `meter_mismatch` | 8,965 | 31,261 | yes |
+| 41 | `agent.over8` | 3 | `0xaa09…73c1` | Pi | attestor | `meter_mismatch` | 0,014 | 0,014 | yes |
+| 42 | `agent.rate` | 1 | `0x6064…dbdA` | Pi | attestor | `meter_mismatch` | 1,514 | 2,514 | yes |
+| 43 | `sensor.badsig` | 2 | `0x595B…49E5` | Pi | device (buyer) | `bad_sensor_signature` | 0,004 | 0,004 | yes |
+| 44 | `sensor.over8` | 3 | `0x8941…311a` | Pi | device (buyer) | `count_mismatch` | 48,206 | 48,206 | yes |
+| 45 | `toll.rate_fresh` | 2 | `0x5332…D23C` | Pi | attestor | `meter_mismatch` | 8,834 | 11,043 | yes |
 
-Šaltinis: `experiments/results/v31_P3_20261202T061011Z.csv` (lentelė sugeneruota iš jo, be rankinio perrašymo).
+Source: `experiments/results/v31_P3_20261202T061011Z.csv` (the table was generated from it, without manual copying).
